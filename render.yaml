@@ -1,3 +1,4 @@
+
 services:
   - type: web
     name: pozzkala-store
@@ -8,9 +9,4 @@ services:
     envVars:
       - key: SECRET_KEY
         generateValue: true
-      - key: DATABASE_PATH
-        value: /var/data/pozkala.db
-    disk:
-      name: pozzkala-data
-      mountPath: /var/data
-      sizeGB: 1
+
