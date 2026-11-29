@@ -1,14 +1,14 @@
 services:
-- type: web
-  name: pozzkala-store
-  runtime: python
-  plan: free
-  buildCommand: pip install -r requirements.txt
-  startCommand: gunicorn app:app
-  envVars:
-  - key: SECRET_KEY
-    generateValue: true
-  - key: ADMIN_USERNAME
-    sync: false
-  - key: ADMIN_PASSWORD
-    sync: false
+  - type: web
+    name: pozzkala-store
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false

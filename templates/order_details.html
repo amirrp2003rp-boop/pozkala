@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<div class="card"><h1>اقلام سفارش #{{oid}}</h1><table><tr><th>محصول</th><th>قیمت</th><th>تعداد</th></tr>{% for i in items %}<tr><td>{{i.name}}</td><td>{{i.price|int}}</td><td>{{i.qty}}</td></tr>{% endfor %}</table><a class="button" href="{{url_for('dashboard')}}">بازگشت مدیریت</a></div>{% endblock %}
