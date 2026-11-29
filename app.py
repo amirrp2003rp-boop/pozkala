@@ -71,9 +71,7 @@ def dashboard():
 @app.route('/seller/request',methods=['POST'])
 @need
 def request_seller():
- u=user()
- if u['role']=='customer':
-  c=db();c.execute("UPDATE users SET seller_status='pending' WHERE id=?",(u['id'],));c.commit();c.close();flash("درخواست فروشندگی ثبت شد.")
+ flash("فروشندگی در پوزکالا فقط برای مالک سایت فعال است.")
  return redirect('/dashboard')
 @app.route('/cart')
 def cart():
@@ -109,21 +107,25 @@ def checkout():
   c.execute("INSERT INTO order_items(order_id,product_id,title,price,quantity,seller_id) VALUES(?,?,?,?,?,?)",(oid,p['id'],p['title'],p['price'],q,p['seller_id']));c.execute("UPDATE products SET stock=stock-? WHERE id=?",(q,p['id']))
  c.commit();c.close();session['cart']={};flash("سفارش آزمایشی ثبت شد؛ پرداخت واقعی فعال نیست.");return redirect('/dashboard')
 @app.route('/seller')
-@role('seller')
+@need
 def seller():
+ u=user()
+ if u['role']!='admin': abort(403)
  u=user();c=db();products=c.execute("SELECT * FROM products WHERE seller_id=?",(u['id'],)).fetchall();orders=c.execute("SELECT oi.*,o.status,o.id AS orderid FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.seller_id=? ORDER BY o.id DESC",(u['id'],)).fetchall();c.close();return render_template('seller.html',products=products,orders=orders)
 @app.route('/seller/product',methods=['POST'])
-@role('seller')
+@need
 def add_product():
  u=user()
+ if u['role']!='admin': abort(403)
  try:price=int(request.form['price']);stock=int(request.form['stock'])
  except:price=0;stock=-1
  title=request.form.get('title','').strip()
  if not title or price<=0 or stock<0:flash("اطلاعات نامعتبر");return redirect('/seller')
- c=db();c.execute("INSERT INTO products(seller_id,title,description,price,stock,image,category) VALUES(?,?,?,?,?,?,?)",(u['id'],title,request.form.get('description',''),price,stock,request.form.get('image',''),request.form.get('category','عمومی')));c.commit();c.close();flash("محصول برای تأیید ارسال شد.");return redirect('/seller')
+ c=db();c.execute("INSERT INTO products(seller_id,title,description,price,stock,image,category) VALUES(?,?,?,?,?,?,?)",(u['id'],title,request.form.get('description',''),price,stock,request.form.get('image',''),request.form.get('category','عمومی')));c.execute("UPDATE products SET approved=1 WHERE seller_id=? AND title=?",(u['id'],title));c.commit();c.close();flash("محصول ثبت و در فروشگاه نمایش داده شد.");return redirect('/seller')
 @app.route('/seller/delete/<int:id>',methods=['POST'])
-@role('seller')
+@need
 def del_product(id):
+ if user()['role']!='admin': abort(403)
  c=db();c.execute("DELETE FROM products WHERE id=? AND seller_id=?",(id,user()['id']));c.commit();c.close();return redirect('/seller')
 @app.route('/admin')
 @role('admin')
@@ -133,8 +135,8 @@ def admin():
 @role('admin')
 def admin_seller(id,action):
  c=db()
- if action=='approve':c.execute("UPDATE users SET role='seller',seller_status='approved' WHERE id=?",(id,))
- elif action=='reject':c.execute("UPDATE users SET seller_status='rejected' WHERE id=?",(id,))
+ if action=='reject':c.execute("UPDATE users SET seller_status='rejected',role='customer' WHERE id=?",(id,))
+ elif action=='approve':abort(403)
  else:abort(400)
  c.commit();c.close();return redirect('/admin')
 @app.route('/admin/product/<int:id>/<action>',methods=['POST'])
