@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<h1>سفارش‌های من</h1>{% for o in orders %}<section class="panel"><b>سفارش شماره {{o.id}}</b><p>{{o.items}}</p><p>مبلغ: {{"{:,}".format(o.total)}} تومان</p><small>{{o.created_at}}</small></section>{% else %}<p>هنوز سفارشی ثبت نکرده‌ای.</p>{% endfor %}{% endblock %}
