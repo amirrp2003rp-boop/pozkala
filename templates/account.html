@@ -1,1 +1,1 @@
-{% extends 'base.html' %}{% block content %}<section class="panel"><h1>حساب کاربری</h1><p>خوش آمدی، <b>{{session.get('username')}}</b></p><a href="/orders">مشاهده سفارش‌های من</a></section>{% endblock %}
+{% extends 'base.html' %}{% block content %}<section class="panel"><h1>حساب کاربری</h1><p>خوش آمدی {{session.get('username')}}</p>{% if session.get('role')=='customer' %}<a href="/seller/apply">درخواست پنل فروشندگی</a>{% endif %}<p><a href="/orders">مشاهده سفارش‌ها</a></p></section>{% endblock %}
