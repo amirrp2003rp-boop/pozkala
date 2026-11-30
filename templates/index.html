@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}خرید کارتخوان و تعمیر تخصصی کارتخوان | پوزکالا{% endblock %}
-{% block description %}خرید انواع دستگاه کارتخوان و ثبت درخواست تعمیر تخصصی کارتخوان در پوزکالا. مشاهده محصولات، ثبت سفارش و پیگیری خدمات.{% endblock %}
-{% block og_title %}خرید کارتخوان و تعمیر تخصصی کارتخوان | پوزکالا{% endblock %}
-{% block og_description %}در پوزکالا برای خرید کارتخوان و ثبت درخواست تعمیر دستگاه اقدام کنید و وضعیت درخواست خود را پیگیری کنید.{% endblock %}
+{% block title %}پوزکالا (پوز کالا) | خرید کارتخوان و تعمیر تخصصی{% endblock %}
+{% block description %}پوزکالا یا پوز کالا؛ خرید انواع دستگاه کارتخوان، ثبت درخواست تعمیر تخصصی، مشاهده محصولات، ثبت سفارش و پیگیری خدمات.{% endblock %}
+{% block og_title %}پوزکالا (پوز کالا) | خرید کارتخوان و تعمیر تخصصی{% endblock %}
+{% block og_description %}در پوزکالا (پوز کالا) برای خرید کارتخوان و ثبت درخواست تعمیر دستگاه اقدام کنید و وضعیت درخواست خود را پیگیری کنید.{% endblock %}
 {% block content %}
-<section class="hero"><div><span class="eyebrow">فروش و خدمات کارتخوان</span><h1>خرید کارتخوان و خدمات تخصصی تعمیر کارتخوان در پوزکالا</h1><p>برای انتخاب دستگاه کارتخوان، ثبت سفارش یا درخواست تعمیر، از خدمات پوزکالا استفاده کنید.</p><a class="btn" href="/order">ثبت سفارش</a> <a class="btn secondary" href="/repairs">ثبت درخواست تعمیر</a></div><div class="hero-art">POS<span>پوزکالا</span></div></section>
+<section class="hero"><div><span class="eyebrow">فروش و خدمات کارتخوان</span><h1>خرید کارتخوان و خدمات تخصصی تعمیر کارتخوان در پوزکالا</h1><p>پوزکالا که با شکل نوشتاری «پوز کالا» هم جستجو می‌شود، برای انتخاب دستگاه کارتخوان، ثبت سفارش یا درخواست تعمیر در کنار شماست.</p><a class="btn" href="/order">ثبت سفارش</a> <a class="btn secondary" href="/repairs">ثبت درخواست تعمیر</a></div><div class="hero-art">POS<span>پوزکالا</span></div></section>
 <section><h2>خرید انواع کارتخوان</h2><p>در پوزکالا می‌توانید محصولات موجود را مشاهده کنید، مشخصات و قیمت را بررسی کنید و برای ثبت سفارش اقدام کنید. برای انتخاب دستگاه مناسب کسب‌وکار خود، اطلاعات محصولات را بررسی کنید.</p></section>
 <h2>کارتخوان‌های فروشگاه</h2><div class="grid">{% for p in products %}<article class="product"><div class="device">{% if p.image %}<img src="{{url_for('static',filename='uploads/'+p.image)}}" alt="تصویر {{p.title}}">{% else %}<span>POS</span>{% endif %}</div><h3>{{p.title}}</h3><p>{{p.price|int}} تومان</p><p class="muted">موجودی: {{p.stock}}</p><a href="/product/{{p.id}}">مشاهده جزئیات {{p.title}}</a></article>{% else %}<p class="empty">محصولی اضافه نشده است. مدیر می‌تواند از پنل خصوصی محصولات را ثبت کند.</p>{% endfor %}</div>
 <section class="band"><h2>تعمیر تخصصی کارتخوان</h2><p>اگر دستگاه کارتخوان شما عملکرد مناسبی ندارد، شرح مشکل را در فرم تعمیرات ثبت کنید تا درخواست شما در سیستم درج شود.</p><a class="btn" href="/repairs">ثبت درخواست تعمیر کارتخوان</a></section>
