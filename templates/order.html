@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<h1>سفارش #{{o.id}}</h1><p>وضعیت: {{o.status}}</p><p>آدرس: {{o.address}}</p>{% for i in items %}<div class="cartrow">{{i.name}} — {{i.qty}} عدد</div>{% endfor %}<h3>{{"{:,}".format(o.total)}} تومان</h3>{% endblock %}

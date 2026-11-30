@@ -1,193 +1,198 @@
-import os, sqlite3, secrets, hmac, hashlib
+import os, json
+from datetime import datetime
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
+from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
 
-app = Flask(__name__)
-app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('HTTPS_ONLY','0')=='1')
-DB = os.environ.get('DATABASE_PATH','pozkala.db')
-ADMIN_USER=os.environ.get('ADMIN_USERNAME','admin')
-ADMIN_HASH=os.environ.get('ADMIN_PASSWORD_HASH')
-ADMIN_PASSWORD=os.environ.get('ADMIN_PASSWORD')
+app=Flask(__name__)
+app.secret_key=os.environ.get("SECRET_KEY","replace-this-secret-before-deploy")
+uri=os.environ.get("DATABASE_URL","sqlite:///pozkala.db")
+if uri.startswith("postgres://"): uri=uri.replace("postgres://","postgresql://",1)
+app.config["SQLALCHEMY_DATABASE_URI"]=uri
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"]=False
+db=SQLAlchemy(app)
 
-def db():
-    c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); c.execute('PRAGMA journal_mode=WAL'); return c
+class User(db.Model):
+    id=db.Column(db.Integer,primary_key=True); name=db.Column(db.String(120),nullable=False)
+    phone=db.Column(db.String(32),unique=True,nullable=False); password=db.Column(db.String(255),nullable=False)
+    is_admin=db.Column(db.Boolean,default=False)
+class Product(db.Model):
+    id=db.Column(db.Integer,primary_key=True); name=db.Column(db.String(200),nullable=False)
+    slug=db.Column(db.String(220),unique=True,nullable=False); description=db.Column(db.Text,default="")
+    price=db.Column(db.Integer,default=0); stock=db.Column(db.Integer,default=0)
+    category=db.Column(db.String(120),default="عمومی"); image=db.Column(db.String(500),default="")
+    active=db.Column(db.Boolean,default=True)
+class Address(db.Model):
+    id=db.Column(db.Integer,primary_key=True); user_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
+    title=db.Column(db.String(120),default=""); details=db.Column(db.Text,nullable=False); postal=db.Column(db.String(32),default="")
+class Order(db.Model):
+    id=db.Column(db.Integer,primary_key=True); user_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
+    total=db.Column(db.Integer,default=0); status=db.Column(db.String(50),default="ثبت شده")
+    created=db.Column(db.DateTime,default=datetime.utcnow); details=db.Column(db.Text,default=""); address=db.Column(db.Text,default="")
+class Favorite(db.Model):
+    id=db.Column(db.Integer,primary_key=True)
+    user_id=db.Column(db.Integer,db.ForeignKey("user.id"),nullable=False)
+    product_id=db.Column(db.Integer,db.ForeignKey("product.id"),nullable=False)
+    __table_args__=(db.UniqueConstraint("user_id","product_id"),)
 
-def init():
-    c=db(); c.executescript('''CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT '', price INTEGER NOT NULL, stock INTEGER NOT NULL DEFAULT 0, image TEXT DEFAULT '', category TEXT DEFAULT 'عمومی');
-    CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, customer TEXT NOT NULL, address TEXT NOT NULL, total INTEGER NOT NULL, status TEXT NOT NULL, payment_status TEXT NOT NULL, payment_ref TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS order_items(id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id), product_id INTEGER, name TEXT, price INTEGER, qty INTEGER);
-    CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, phone TEXT DEFAULT '', created TEXT DEFAULT CURRENT_TIMESTAMP);
-    CREATE TABLE IF NOT EXISTS addresses(id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE, title TEXT DEFAULT 'خانه', recipient TEXT NOT NULL, phone TEXT DEFAULT '', address TEXT NOT NULL, postal_code TEXT DEFAULT '');
-    ''')
-    # Add customer ownership to orders for account history (migration-safe)
-    cols=[r['name'] for r in c.execute('PRAGMA table_info(orders)').fetchall()]
-    if 'customer_id' not in cols: c.execute('ALTER TABLE orders ADD COLUMN customer_id INTEGER REFERENCES customers(id)')
-    if c.execute('select count(*) from products').fetchone()[0]==0:
-        c.executemany('insert into products(name,description,price,stock,image,category) values(?,?,?,?,?,?)',[(n,d,p,s,i,cat) for n,d,p,s,i,cat in [ ('گجت هوشمند','محصول نمونه برای شروع فروشگاه',1290000,8,'','گجت'),('هدفون بی‌سیم','صدای شفاف و طراحی سبک',890000,12,'','لوازم جانبی'),('ساعت هوشمند','نمایش اعلان‌ها و پایش فعالیت',2190000,5,'','گجت')]])
-    c.commit(); c.close()
-init()
+class OrderItem(db.Model):
+    id=db.Column(db.Integer,primary_key=True); order_id=db.Column(db.Integer,db.ForeignKey("order.id"),nullable=False)
+    product_id=db.Column(db.Integer); name=db.Column(db.String(200)); price=db.Column(db.Integer); qty=db.Column(db.Integer)
 
-def csrf():
-    if 'csrf' not in session: session['csrf']=secrets.token_urlsafe(24)
-    return session['csrf']
+def admin_required():
+    if not session.get("admin"): abort(403)
+def current_user():
+    return db.session.get(User,session.get("user_id")) if session.get("user_id") else None
+
 @app.context_processor
-def inject(): return {'csrf_token':csrf, 'admin_logged':session.get('admin_logged',False), 'customer_logged':session.get('customer_id'), 'customer_name':session.get('customer_name')}
-@app.before_request
-def check_csrf():
-    if request.method=='POST':
-        token=request.form.get('csrf')
-        if not token or not hmac.compare_digest(token,session.get('csrf','')): abort(400)
+def inject():
+    return dict(cart=session.get("cart",{}), customer=current_user())
 
-def products():
-    c=db(); rows=c.execute('select * from products order by id desc').fetchall(); c.close(); return rows
-@app.route('/')
+@app.route("/")
 def home():
-    q=request.args.get('q','').strip(); c=db()
-    if q: rows=c.execute('select * from products where name like ? or category like ?',('%'+q+'%','%'+q+'%')).fetchall()
-    else: rows=c.execute('select * from products order by id desc').fetchall()
-    c.close(); return render_template('home.html',products=rows,q=q)
-@app.route('/product/<int:pid>')
-def product(pid):
-    c=db(); p=c.execute('select * from products where id=?',(pid,)).fetchone(); c.close()
-    if not p: abort(404)
-    return render_template('product.html',p=p)
-@app.route('/cart/add/<int:pid>',methods=['POST'])
-def add(pid):
-    c=db(); p=c.execute('select stock from products where id=?',(pid,)).fetchone(); c.close()
-    if not p: abort(404)
-    cart=session.setdefault('cart',{}); k=str(pid); cart[k]=min(int(cart.get(k,0))+1, int(p['stock'])); session['cart']=cart
-    flash('محصول به سبد اضافه شد.'); return redirect(url_for('home'))
-@app.route('/cart/remove/<int:pid>',methods=['POST'])
-def remove(pid):
-    cart=session.get('cart',{}); cart.pop(str(pid),None); session['cart']=cart; return redirect(url_for('cart'))
-@app.route('/cart')
-def cart():
-    c=db(); items=[]; total=0
-    for k,q in session.get('cart',{}).items():
-        p=c.execute('select * from products where id=?',(int(k),)).fetchone()
-        if p: items.append({'p':p,'q':q,'subtotal':p['price']*q}); total+=p['price']*q
-    c.close(); return render_template('cart.html',items=items,total=total)
-@app.route('/checkout',methods=['GET','POST'])
-def checkout():
-    cart=session.get('cart',{})
-    if not cart: return redirect(url_for('cart'))
-    if request.method=='POST':
-        customer=request.form.get('customer','').strip(); address=request.form.get('address','').strip()
-        if session.get('customer_id') and not customer: customer=session.get('customer_name','')
-        if not customer or not address: flash('نام و نشانی را وارد کنید.'); return redirect(url_for('checkout'))
-        c=db(); items=[]; total=0
-        for k,q in cart.items():
-            p=c.execute('select * from products where id=?',(int(k),)).fetchone()
-            if not p or q<1 or q>p['stock']: c.close(); flash('موجودی محصول تغییر کرده؛ سبد را بررسی کنید.'); return redirect(url_for('cart'))
-            items.append((p,q)); total+=p['price']*q
-        cur=c.execute('insert into orders(customer,address,total,status,payment_status,customer_id) values(?,?,?,?,?,?)',(customer,address,total,'در انتظار پرداخت','پرداخت نشده',session.get('customer_id'))); oid=cur.lastrowid
-        for p,q in items: c.execute('insert into order_items(order_id,product_id,name,price,qty) values(?,?,?,?,?)',(oid,p['id'],p['name'],p['price'],q))
-        c.commit(); c.close(); session['cart']={}; session['pending_order']=oid
-        return redirect(url_for('sandbox_payment',oid=oid))
-    c=db(); saved=c.execute('select * from addresses where customer_id=?',(session['customer_id'],)).fetchall() if session.get('customer_id') else []; u=c.execute('select * from customers where id=?',(session['customer_id'],)).fetchone() if session.get('customer_id') else None; c.close(); return render_template('checkout.html',saved=saved,u=u)
-@app.route('/sandbox/payment/<int:oid>',methods=['GET','POST'])
-def sandbox_payment(oid):
-    c=db(); order=c.execute('select * from orders where id=?',(oid,)).fetchone(); c.close()
-    if not order: abort(404)
-    if order['payment_status']=='پرداخت شده': return redirect(url_for('receipt',oid=oid))
-    if request.method=='POST':
-        outcome=request.form.get('outcome')
-        if outcome=='success':
-            c=db(); o=c.execute('select * from orders where id=?',(oid,)).fetchone()
-            if o and o['payment_status']!='پرداخت شده':
-                c.execute("update orders set payment_status='پرداخت شده',status='ثبت سفارش',payment_ref=? where id=?",('SANDBOX-'+secrets.token_hex(6),oid))
-                for it in c.execute('select product_id,qty from order_items where order_id=?',(oid,)).fetchall(): c.execute('update products set stock=max(0,stock-?) where id=?',(it['qty'],it['product_id']))
-                c.commit()
-            c.close(); return redirect(url_for('receipt',oid=oid))
-        flash('پرداخت آزمایشی لغو شد؛ سفارش در حالت پرداخت‌نشده باقی ماند.'); return redirect(url_for('receipt',oid=oid))
-    return render_template('sandbox.html',order=order)
-@app.route('/receipt/<int:oid>')
-def receipt(oid):
-    c=db(); o=c.execute('select * from orders where id=?',(oid,)).fetchone(); items=c.execute('select * from order_items where order_id=?',(oid,)).fetchall() if o else []; c.close()
-    if not o: abort(404)
-    return render_template('receipt.html',o=o,items=items)
-@app.route('/register',methods=['GET','POST'])
+    products=Product.query.filter_by(active=True).order_by(Product.id.desc()).all()
+    return render_template("home.html",products=products)
+@app.route("/product/<slug>")
+def product(slug):
+    p=Product.query.filter_by(slug=slug,active=True).first_or_404()
+    return render_template("product.html",p=p)
+@app.route("/search")
+def search():
+    q=request.args.get("q","").strip()
+    products=Product.query.filter(Product.active==True,Product.name.contains(q)).all() if q else []
+    return render_template("home.html",products=products,search_query=q)
+@app.route("/cart")
+def cart_view():
+    items=[]; total=0
+    for pid,qty in session.get("cart",{}).items():
+        p=db.session.get(Product,int(pid))
+        if p and qty>0: items.append((p,qty)); total+=p.price*qty
+    return render_template("cart.html",items=items,total=total)
+@app.post("/cart/add/<int:pid>")
+def cart_add(pid):
+    p=Product.query.get_or_404(pid)
+    cart=session.get("cart",{}); cart[str(pid)]=min(p.stock,max(1,int(cart.get(str(pid),0))+int(request.form.get("qty",1))))
+    session["cart"]=cart; flash("محصول به سبد خرید اضافه شد.")
+    return redirect(request.referrer or url_for("cart_view"))
+@app.post("/cart/remove/<int:pid>")
+def cart_remove(pid):
+    cart=session.get("cart",{}); cart.pop(str(pid),None); session["cart"]=cart
+    return redirect(url_for("cart_view"))
+@app.route("/register",methods=["GET","POST"])
 def register():
-    if request.method=='POST':
-        name=request.form.get('name','').strip(); email=request.form.get('email','').strip().lower(); password=request.form.get('password',''); phone=request.form.get('phone','').strip()
-        if not name or not email or len(password)<8: flash('نام و ایمیل لازم است و رمز باید حداقل ۸ کاراکتر باشد.')
+    if request.method=="POST":
+        name=request.form.get("name","").strip(); phone=request.form.get("phone","").strip(); password=request.form.get("password","")
+        if len(password)<8 or not name or not phone: flash("اطلاعات کامل و رمز حداقل ۸ کاراکتر وارد کنید.")
+        elif User.query.filter_by(phone=phone).first(): flash("این شماره قبلاً ثبت شده.")
         else:
-            c=db()
-            try:
-                cur=c.execute('insert into customers(name,email,password_hash,phone) values(?,?,?,?)',(name,email,generate_password_hash(password),phone)); c.commit(); session['customer_id']=cur.lastrowid; session['customer_name']=name; flash('حساب کاربری ساخته شد.')
-                c.close(); return redirect(url_for('account'))
-            except sqlite3.IntegrityError: c.close(); flash('این ایمیل قبلاً ثبت شده است.')
-    return render_template('register.html')
-@app.route('/login',methods=['GET','POST'])
-def customer_login():
-    if request.method=='POST':
-        email=request.form.get('email','').strip().lower(); password=request.form.get('password',''); c=db(); u=c.execute('select * from customers where email=?',(email,)).fetchone(); c.close()
-        if u and check_password_hash(u['password_hash'],password): session['customer_id']=u['id']; session['customer_name']=u['name']; flash('با موفقیت وارد شدید.'); return redirect(url_for('account'))
-        flash('ایمیل یا رمز عبور اشتباه است.')
-    return render_template('login.html')
-@app.route('/logout',methods=['POST'])
-def customer_logout(): session.pop('customer_id',None); session.pop('customer_name',None); return redirect(url_for('home'))
-@app.route('/account')
+            u=User(name=name,phone=phone,password=generate_password_hash(password)); db.session.add(u); db.session.commit()
+            session["user_id"]=u.id; return redirect(url_for("account"))
+    return render_template("auth.html",register=True)
+@app.route("/login",methods=["GET","POST"])
+def login():
+    if request.method=="POST":
+        u=User.query.filter_by(phone=request.form.get("phone","")).first()
+        if u and check_password_hash(u.password,request.form.get("password","")):
+            session["user_id"]=u.id; return redirect(url_for("account"))
+        flash("شماره موبایل یا رمز عبور اشتباه است.")
+    return render_template("auth.html",register=False)
+@app.route("/logout")
+def logout():
+    session.clear(); return redirect(url_for("home"))
+@app.route("/account")
 def account():
-    if not session.get('customer_id'): return redirect(url_for('customer_login'))
-    c=db(); u=c.execute('select * from customers where id=?',(session['customer_id'],)).fetchone(); orders=c.execute('select * from orders where customer_id=? order by id desc',(session['customer_id'],)).fetchall(); addresses=c.execute('select * from addresses where customer_id=?',(session['customer_id'],)).fetchall(); c.close()
-    return render_template('account.html',u=u,orders=orders,addresses=addresses)
-@app.route('/account/profile',methods=['POST'])
-def update_profile():
-    if not session.get('customer_id'): return redirect(url_for('customer_login'))
-    name=request.form.get('name','').strip(); phone=request.form.get('phone','').strip()
-    if not name: flash('نام نمی‌تواند خالی باشد.')
-    else:
-        c=db(); c.execute('update customers set name=?,phone=? where id=?',(name,phone,session['customer_id'])); c.commit(); c.close(); session['customer_name']=name; flash('پروفایل به‌روزرسانی شد.')
-    return redirect(url_for('account'))
-@app.route('/account/address',methods=['POST'])
-def save_address():
-    if not session.get('customer_id'): return redirect(url_for('customer_login'))
-    title=request.form.get('title','').strip() or 'آدرس'; recipient=request.form.get('recipient','').strip(); phone=request.form.get('phone','').strip(); address=request.form.get('address','').strip(); postal=request.form.get('postal_code','').strip()
-    if not recipient or not address: flash('نام گیرنده و نشانی لازم است.')
-    else:
-        c=db(); c.execute('insert into addresses(customer_id,title,recipient,phone,address,postal_code) values(?,?,?,?,?,?)',(session['customer_id'],title,recipient,phone,address,postal)); c.commit(); c.close(); flash('آدرس ذخیره شد.')
-    return redirect(url_for('account'))
-@app.route('/account/address/delete/<int:aid>',methods=['POST'])
-def delete_address(aid):
-    if not session.get('customer_id'): return redirect(url_for('customer_login'))
-    c=db(); c.execute('delete from addresses where id=? and customer_id=?',(aid,session['customer_id'])); c.commit(); c.close(); flash('آدرس حذف شد.'); return redirect(url_for('account'))
-
-@app.route('/admin',methods=['GET','POST'])
-def admin_login():
-    if request.method=='POST':
-        pw=request.form.get('password',''); ok=(ADMIN_HASH and check_password_hash(ADMIN_HASH,pw)) or (ADMIN_PASSWORD and hmac.compare_digest(ADMIN_PASSWORD,pw))
-        if request.form.get('username')==ADMIN_USER and ok: session['admin_logged']=True; return redirect(url_for('dashboard'))
-        flash('اطلاعات ورود صحیح نیست.')
-    return render_template('admin_login.html')
-@app.route('/admin/logout',methods=['POST'])
-def admin_logout(): session.pop('admin_logged',None); return redirect(url_for('admin_login'))
-def require_admin():
-    if not session.get('admin_logged'): return redirect(url_for('admin_login'))
-@app.route('/admin/dashboard')
-def dashboard():
-    if not session.get('admin_logged'): return redirect(url_for('admin_login'))
-    c=db(); orders=c.execute('select * from orders order by id desc').fetchall(); prods=c.execute('select * from products order by id desc').fetchall(); sales=c.execute("select coalesce(sum(total),0) from orders where payment_status='پرداخت شده'").fetchone()[0]; paid=c.execute("select count(*) from orders where payment_status='پرداخت شده'").fetchone()[0]; c.close(); return render_template('dashboard.html',orders=orders,prods=prods,sales=sales,paid=paid)
-@app.route('/admin/product',methods=['POST'])
+    u=current_user()
+    if not u: return redirect(url_for("login"))
+    orders=Order.query.filter_by(user_id=u.id).order_by(Order.created.desc()).all()
+    addresses=Address.query.filter_by(user_id=u.id).all()
+    return render_template("account.html",u=u,orders=orders,addresses=addresses,fav_products=fav_products)
+@app.post("/account/address")
+def add_address():
+    u=current_user()
+    if not u: return redirect(url_for("login"))
+    db.session.add(Address(user_id=u.id,title=request.form.get("title",""),details=request.form.get("details",""),postal=request.form.get("postal","")))
+    db.session.commit(); return redirect(url_for("account"))
+@app.post("/checkout")
+def checkout():
+    u=current_user()
+    if not u: flash("برای ثبت سفارش وارد حساب شوید."); return redirect(url_for("login"))
+    cart=session.get("cart",{}); items=[]; total=0
+    for pid,qty in cart.items():
+        p=db.session.get(Product,int(pid))
+        if p and p.active and p.stock>=qty: items.append((p,qty)); total+=p.price*qty
+    if not items: flash("سبد خرید خالی است یا موجودی کافی نیست."); return redirect(url_for("cart_view"))
+    address=request.form.get("address","").strip()
+    if not address: flash("آدرس ارسال را وارد کنید."); return redirect(url_for("cart_view"))
+    o=Order(user_id=u.id,total=total,address=address,details="ثبت سفارش بدون پرداخت آنلاین")
+    db.session.add(o); db.session.flush()
+    for p,qty in items:
+        p.stock-=qty; db.session.add(OrderItem(order_id=o.id,product_id=p.id,name=p.name,price=p.price,qty=qty))
+    db.session.commit(); session["cart"]={}; flash("سفارش ثبت شد. پرداخت آنلاین هنوز متصل نشده است.")
+    return redirect(url_for("account"))
+@app.route("/order/<int:oid>")
+def order_detail(oid):
+    u=current_user()
+    if not u: return redirect(url_for("login"))
+    o=Order.query.get_or_404(oid)
+    if o.user_id!=u.id: abort(403)
+    items=OrderItem.query.filter_by(order_id=o.id).all()
+    return render_template("order.html",o=o,items=items)
+@app.route("/admin")
+@app.route("/admin/dashboard")
+def admin():
+    admin_required()
+    return render_template("admin.html",products=Product.query.order_by(Product.id.desc()).all(),orders=Order.query.order_by(Order.created.desc()).all(),users=User.query.all())
+@app.post("/admin/product")
 def save_product():
-    if not session.get('admin_logged'): return redirect(url_for('admin_login'))
-    try: name=request.form['name'].strip(); price=int(request.form['price']); stock=int(request.form['stock']); desc=request.form.get('description',''); cat=request.form.get('category','عمومی'); image=request.form.get('image','')
-    except (ValueError,KeyError): flash('اطلاعات محصول نامعتبر است.'); return redirect(url_for('dashboard'))
-    if not name or price<0 or stock<0 or len(image)>500: flash('اطلاعات محصول را بررسی کنید.'); return redirect(url_for('dashboard'))
-    c=db(); pid=request.form.get('id')
-    if pid: c.execute('update products set name=?,description=?,price=?,stock=?,image=?,category=? where id=?',(name,desc,price,stock,image,cat,int(pid)))
-    else: c.execute('insert into products(name,description,price,stock,image,category) values(?,?,?,?,?,?)',(name,desc,price,stock,image,cat))
-    c.commit(); c.close(); flash('محصول ذخیره شد.'); return redirect(url_for('dashboard'))
-@app.route('/admin/product/delete/<int:pid>',methods=['POST'])
+    admin_required()
+    pid=request.form.get("id")
+    p=db.session.get(Product,int(pid)) if pid else Product()
+    name=request.form.get("name","").strip()
+    if not name: flash("نام محصول الزامی است."); return redirect(url_for("admin"))
+    p.name=name; p.slug=request.form.get("slug","").strip() or f"product-{secrets.token_hex(4)}"
+    p.description=request.form.get("description",""); p.price=max(0,int(request.form.get("price",0)))
+    p.stock=max(0,int(request.form.get("stock",0))); p.category=request.form.get("category","عمومی")
+    p.image=request.form.get("image",""); p.active=True
+    db.session.add(p); db.session.commit(); return redirect(url_for("admin"))
+@app.post("/admin/product/delete/<int:pid>")
 def delete_product(pid):
-    if not session.get('admin_logged'): return redirect(url_for('admin_login'))
-    c=db(); c.execute('delete from products where id=?',(pid,)); c.commit(); c.close(); return redirect(url_for('dashboard'))
-@app.route('/admin/order/<int:oid>',methods=['POST'])
-def order_status(oid):
-    if not session.get('admin_logged'): return redirect(url_for('admin_login'))
-    status=request.form.get('status',''); allowed={'ثبت سفارش','در حال آماده‌سازی','ارسال شده','تحویل شده','لغو شده'}
-    if status in allowed:
-        c=db(); c.execute('update orders set status=? where id=?',(status,oid)); c.commit(); c.close()
-    return redirect(url_for('dashboard'))
-if __name__=='__main__': app.run(host='0.0.0.0',port=int(os.environ.get('PORT',5000)))
+    admin_required(); p=Product.query.get_or_404(pid); db.session.delete(p); db.session.commit(); return redirect(url_for("admin"))
+@app.post("/admin/order/<int:oid>")
+def update_order(oid):
+    admin_required(); o=Order.query.get_or_404(oid); o.status=request.form.get("status","ثبت شده"); db.session.commit(); return redirect(url_for("admin"))
+@app.route("/robots.txt")
+def robots():
+    return "User-agent: *\\nAllow: /\\nDisallow: /account\\nDisallow: /admin\\nDisallow: /cart\\nSitemap: "+request.url_root+"sitemap.xml\\n",200,{"Content-Type":"text/plain"}
+@app.route("/sitemap.xml")
+def sitemap():
+    pages=[url_for("home",_external=True)]
+    pages += [url_for("product",slug=p.slug,_external=True) for p in Product.query.filter_by(active=True)]
+    xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f"<url><loc>{x}</loc></url>" for x in pages)+"</urlset>"
+    return xml,200,{"Content-Type":"application/xml"}
+@app.route("/health")
+def health(): return {"status":"ok"}
+@app.cli.command("init-db")
+def init_db():
+    db.create_all()
+    admin_phone=os.environ.get("ADMIN_PHONE","09900000000")
+    admin_password=os.environ.get("ADMIN_PASSWORD")
+    if admin_password and not User.query.filter_by(phone=admin_phone).first():
+        db.session.add(User(name="مدیر",phone=admin_phone,password=generate_password_hash(admin_password),is_admin=True)); db.session.commit()
+    print("Database initialized.")
+@app.route("/admin-logout")
+def admin_logout():
+    session.pop("admin",None); session.pop("admin_user_id",None)
+    return redirect(url_for("admin_login"))
+
+@app.route("/admin-login",methods=["GET","POST"])
+def admin_login():
+    if request.method=="POST":
+        u=User.query.filter_by(phone=request.form.get("phone")).first()
+        if u and u.is_admin and check_password_hash(u.password,request.form.get("password","")):
+            session["admin"]=True; session["admin_user_id"]=u.id; return redirect(url_for("admin"))
+        flash("ورود مدیر ناموفق بود.")
+    return render_template("admin_login.html")
+if __name__=="__main__":
+    with app.app_context(): db.create_all()
+    app.run()
