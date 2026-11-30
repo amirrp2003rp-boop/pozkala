@@ -1,6 +1,12 @@
-# Pozkala
-Flask shop base: storefront, login/registration, cart, checkout flow (manual payment coordination), customer orders, private admin role, product management by adding/deactivating, order status, sitemap/robots.
+# پوزکالا — فروش و تعمیرات تخصصی کارتخوان
+پایه اجرایی Flask: فروش محصولات، ثبت‌نام/ورود مشتری، ثبت درخواست تعمیر و پیگیری، پنل مدیریت محصولات و تغییر وضعیت تعمیر.
 
-Quick start: install requirements, set SECRET_KEY, run `python app.py`. Bootstrap admin after registering: `python -c "from app import app,db,User; app.app_context().push(); u=User.query.filter_by(email='YOUR_EMAIL').first(); u.is_admin=True; db.session.commit()"`. Then sign in and visit `/manage-panel`.
+## اجرای محلی
+- نصب: `pip install -r requirements.txt`
+- ایجاد جداول: `flask --app app init-db`
+- اجرا: `flask --app app run`
+- ایجاد مدیر اولیه: متغیر محیطی `ALLOW_ADMIN_SETUP=1` را موقتاً فعال کنید، `/setup-admin` را باز کنید و رمز ۱۲ کاراکتری یا بیشتر تعیین کنید؛ سپس متغیر را خاموش کنید. در صورت نیاز می‌توان role حساب را در دیتابیس به admin تغییر داد.
+- `/admin` پنل مدیریت، `/services` ثبت تعمیر، `/account` پیگیری.
 
-Deploy: persistent PostgreSQL, environment DATABASE_URL, SECRET_KEY, COOKIE_SECURE=1 behind HTTPS; start `gunicorn app:app`. Verify deploy and backup DB first. This code has not undergone end-to-end/security validation; payment gateway, image upload/storage, product edit UI, rate limiting, password reset/email verification, concurrency-safe stock and full deployment tests remain before a production launch.
+## قبل از انتشار
+این پروژه پایه است، نه نسخه امن production: CSRF، rate-limit، migration، آپلود تصاویر امن، gateway، تست امنیتی، سیاست حریم خصوصی و پشتیبان‌گیری باید اضافه شود. SECRET_KEY قوی و DB پایدار تنظیم شود. مدیر bootstrap را خاموش کنید.
