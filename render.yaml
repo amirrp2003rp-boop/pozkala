@@ -1,18 +1,12 @@
 services:
   - type: web
-    name: pozzkala-store
+    name: pozkala-store
     runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app
     plan: free
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.8
-      - key: SECRET_KEY
-        generateValue: true
-      - key: DATABASE_URL
-        sync: false
-      - key: ADMIN_EMAIL
-        value: admin@example.com
       - key: ADMIN_PASSWORD
         sync: false
+      - key: SECRET_KEY
+        generateValue: true
