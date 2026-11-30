@@ -1,0 +1,1 @@
+{"name":"pozkala-ui","version":"1.0.0","private":true,"scripts":{"dev":"vite --host 0.0.0.0","build":"vite"},"dependencies":{"react":"^18.3.1","react-dom":"^18.3.1","vite":"^6.0.0"},"devDependencies":{}}
