@@ -1,22 +1,34 @@
-# پوزکالا
-Starter یکپارچه فروشگاه RTL با Flask و SQLAlchemy.
+# پوزکالا — نسخه بازسازی شده
 
-## راه‌اندازی محلی
-1. Python 3.11+
-2. `pip install -r requirements.txt`
-3. متغیرهای محیطی `SECRET_KEY`, `ADMIN_PHONE`, `ADMIN_PASSWORD` را تنظیم کنید.
-4. `flask --app app init-db`
-5. `python app.py`
+فروشگاه فارسی RTL با Flask و SQLAlchemy، مناسب شروع استقرار روی Render.
 
-## انتشار
-پیکربندی اولیه Render در `render.yaml` موجود است. در Render دیتابیس PostgreSQL و متغیر ADMIN_PASSWORD را تنظیم کنید.
-این نسخه هنوز درگاه پرداخت، ذخیره‌سازی ابری تصاویر، بازیابی رمز/OTP، ایمیل، کوپن و تست امنیتی/پرفورمنس نهایی ندارد؛ قبل از فروش واقعی باید تکمیل و تست شوند.
+## امکانات موجود
+- فروشگاه، جستجو، دسته‌بندی، صفحه محصول
+- ثبت‌نام/ورود با رمز هش‌شده
+- سبد خرید، ثبت سفارش (پرداخت آنلاین متصل نیست)
+- علاقه‌مندی‌ها، آدرس و سابقه سفارش
+- پنل مدیریت ساده: محصول و تغییر وضعیت سفارش
+- Sitemap و robots
+- PostgreSQL از طریق DATABASE_URL و SQLite محلی
+- ایجاد جدول‌ها در شروع برنامه (create_all برای bootstrap؛ برای تغییرات schema در نسخه‌های بعدی migration لازم است)
 
-## موارد تکمیل نشده و نیازمند تست پیش از فروش واقعی
-- پرداخت آنلاین و تأیید callback درگاه
-- OTP پیامکی و بازیابی رمز
-- مدیریت فایل تصویر پایدار/فضای ابری
-- CSRF token و تست امنیتی مستقل
-- تست مرورگر، بار، تراکنش و ریکاوری دیتابیس
-- ادغام QR اصلی از فایل کاربر
-- ایمیل/اعلان، کوپن و مدیریت جامع بازخورد
+## اجرا محلی
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+flask --app app init-db
+flask --app app create-admin
+flask --app app run
+```
+متغیرهای `ADMIN_EMAIL` و `ADMIN_PASSWORD` را قبل از دستور create-admin تنظیم کنید.
+
+## استقرار
+- دیتابیس PostgreSQL بسازید و `DATABASE_URL` را در Environment سرویس قرار دهید.
+- `SECRET_KEY` را تنظیم کنید (Render می‌تواند مقدار generate کند).
+- برای ایجاد مدیر: اجرای دستور `flask --app app create-admin` در Shell سرویس با `ADMIN_EMAIL` و `ADMIN_PASSWORD` امن.
+- برای جلوگیری از استفاده غیرمجاز، رمز مدیر را در مخزن Git قرار ندهید.
+
+## محدودیت‌های مهم
+این پروژه هنوز برای فروش واقعی تأیید امنیتی نشده است: CSRF و rate-limit، migration مدیریت schema، پرداخت واقعی و callback، ذخیره‌سازی پایدار فایل/تصویر، تست جامع، OTP و بازیابی رمز باید قبل از فروش تکمیل و بررسی شوند. پرداخت آنلاین وجود ندارد.
