@@ -1,27 +1,6 @@
-# Pozkala — فروشگاه مستقل (پایه Django + React)
+# Pozkala
+Flask shop base: storefront, login/registration, cart, checkout flow (manual payment coordination), customer orders, private admin role, product management by adding/deactivating, order status, sitemap/robots.
 
-این پروژه از ابتدا با معماری API محور طراحی شده و کدهای اختصاصی/مالکیتی فروشگاه‌های دیگر را کپی نمی‌کند.
+Quick start: install requirements, set SECRET_KEY, run `python app.py`. Bootstrap admin after registering: `python -c "from app import app,db,User; app.app_context().push(); u=User.query.filter_by(email='YOUR_EMAIL').first(); u.is_admin=True; db.session.commit()"`. Then sign in and visit `/manage-panel`.
 
-## Backend
-- Django + Django REST Framework
-- PostgreSQL (Render)
-- Models for category/product/order/address/cart/favorites
-- Django admin
-- API endpoints, serializers and permissions
-- Initial migration/bootstrap via `manage.py migrate`
-
-## Run backend locally
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py createsuperuser
-python manage.py runserver
-```
-
-Frontend and backend are separate deployable services; frontend branding is Pozkala.
-
-## Important
-This foundation is not certified for production sales until gateway, email/OTP, CSRF/CORS configuration, deployment secrets, image storage, and functional/security tests are completed.
+Deploy: persistent PostgreSQL, environment DATABASE_URL, SECRET_KEY, COOKIE_SECURE=1 behind HTTPS; start `gunicorn app:app`. Verify deploy and backup DB first. This code has not undergone end-to-end/security validation; payment gateway, image upload/storage, product edit UI, rate limiting, password reset/email verification, concurrency-safe stock and full deployment tests remain before a production launch.
