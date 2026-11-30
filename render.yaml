@@ -3,10 +3,12 @@ services:
     name: pozkala-store
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app
+    startCommand: gunicorn app:app --workers 2 --threads 4 --timeout 120
     plan: free
     envVars:
       - key: ADMIN_PASSWORD
         sync: false
       - key: SECRET_KEY
         generateValue: true
+      - key: DATABASE_URL
+        sync: false

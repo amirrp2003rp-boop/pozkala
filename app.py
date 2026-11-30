@@ -1,18 +1,25 @@
-import os
+import os, re, secrets, uuid
 from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, session, flash
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
 
-app=Flask(__name__)
-app.secret_key=os.environ.get("SECRET_KEY","change-this-secret-before-production")
-db_url=os.environ.get("DATABASE_URL","sqlite:///pozkala.db")
-if db_url.startswith("postgres://"): db_url=db_url.replace("postgres://","postgresql://",1)
-app.config["SQLALCHEMY_DATABASE_URI"]=db_url
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"]=False
-app.config["UPLOAD_FOLDER"]=os.path.join(app.root_path,"static","uploads")
-os.makedirs(app.config["UPLOAD_FOLDER"],exist_ok=True)
-db=SQLAlchemy(app)
+app = Flask(__name__)
+secret = os.environ.get("SECRET_KEY")
+if not secret and os.environ.get("RENDER"):
+    raise RuntimeError("SECRET_KEY must be configured in production")
+app.secret_key = secret or "local-development-only-change-me"
+app.config.update(
+    SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///pozkala.db").replace("postgres://", "postgresql://", 1),
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),
+)
+app.config["UPLOAD_FOLDER"] = os.path.join(app.root_path, "static", "uploads")
+os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+db = SQLAlchemy(app)
 
 class Product(db.Model):
     id=db.Column(db.Integer,primary_key=True)
@@ -24,7 +31,7 @@ class Product(db.Model):
 class Repair(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     name=db.Column(db.String(120),nullable=False)
-    phone=db.Column(db.String(30),nullable=False)
+    phone=db.Column(db.String(30),nullable=False,index=True)
     model=db.Column(db.String(120),nullable=False)
     issue=db.Column(db.Text,nullable=False)
     status=db.Column(db.String(40),default="ثبت درخواست")
@@ -32,14 +39,37 @@ class Repair(db.Model):
 class Order(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     customer=db.Column(db.String(120),nullable=False)
-    phone=db.Column(db.String(30),nullable=False)
+    phone=db.Column(db.String(30),nullable=False,index=True)
     details=db.Column(db.Text,nullable=False)
     status=db.Column(db.String(40),default="ثبت سفارش")
     created=db.Column(db.DateTime,default=datetime.utcnow)
+    tracking_code=db.Column(db.String(24),unique=True,index=True)
+    payment_method=db.Column(db.String(30),default="coordination")
+    payment_status=db.Column(db.String(30),default="در انتظار پرداخت")
+    total=db.Column(db.Integer,default=0)
+
+@app.before_request
+def csrf_protect():
+    if request.method == "POST":
+        sent=request.form.get("csrf_token", "")
+        saved=session.get("csrf_token", "")
+        if not saved or not secrets.compare_digest(sent, saved):
+            abort(400, description="درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.")
 
 @app.context_processor
 def common():
-    return {"phone":"09935993018","social":"https://binom.ir/u/kafinet1/"}
+    if "csrf_token" not in session: session["csrf_token"] = secrets.token_urlsafe(32)
+    return {"phone":os.environ.get("PUBLIC_PHONE", "09935993018"),
+            "social":os.environ.get("SOCIAL_URL", "https://binom.ir/u/kafinet1/"),
+            "csrf_token":session["csrf_token"], "cart_count":sum(session.get("cart",{}).values())}
+
+def valid_phone(value):
+    return bool(re.fullmatch(r"[+0-9۰-۹٠-٩() -]{8,20}", value or ""))
+
+def admin_ok(): return session.get("admin") is True
+
+def make_tracking_code():
+    return secrets.token_hex(4).upper()
 
 @app.route("/")
 def index():
@@ -51,114 +81,178 @@ def product(pid):
     p=Product.query.get_or_404(pid)
     return render_template("product.html",p=p)
 
+@app.route("/cart")
+def cart():
+    ids=session.get("cart",{}); products=[]; total=0
+    for key, qty in ids.items():
+        p=Product.query.get(int(key))
+        if p:
+            line=p.price*qty; total+=line; products.append({"product":p,"qty":qty,"line":line})
+    return render_template("cart.html",items=products,total=total)
+
+@app.route("/cart/add/<int:pid>",methods=["POST"])
+def cart_add(pid):
+    p=Product.query.get_or_404(pid)
+    try: qty=max(1,min(10,int(request.form.get("quantity",1))))
+    except ValueError: qty=1
+    if p.stock < 1:
+        flash("این محصول در حال حاضر موجود نیست."); return redirect(url_for("product",pid=pid))
+    cart_data=session.get("cart",{}); cart_data[str(pid)]=min(p.stock,cart_data.get(str(pid),0)+qty)
+    session["cart"]=cart_data; session.modified=True
+    flash("محصول به سبد خرید اضافه شد."); return redirect(url_for("cart"))
+
+@app.route("/cart/update",methods=["POST"])
+def cart_update():
+    cart_data=session.get("cart",{})
+    for key in list(cart_data):
+        try: qty=int(request.form.get("qty_"+key,0)); p=Product.query.get(int(key))
+        except (ValueError,TypeError): qty=0; p=None
+        if not p or qty<=0: cart_data.pop(key,None)
+        else: cart_data[key]=min(qty,p.stock)
+    session["cart"]=cart_data; session.modified=True
+    return redirect(url_for("cart"))
+
+@app.route("/checkout",methods=["GET","POST"])
+def checkout():
+    cart_data=session.get("cart",{}); lines=[]; total=0
+    for key,qty in cart_data.items():
+        p=Product.query.get(int(key))
+        if p:
+            if qty>p.stock: qty=p.stock
+            if qty>0: lines.append((p,qty)); total+=p.price*qty
+    if not lines:
+        flash("سبد خرید شما خالی است."); return redirect(url_for("index"))
+    if request.method=="POST":
+        name=request.form.get("name","").strip(); phone_num=request.form.get("phone","").strip()
+        method=request.form.get("payment_method",""); note=request.form.get("note","").strip()
+        if not name or not valid_phone(phone_num):
+            flash("نام و شماره تماس معتبر را وارد کنید.")
+        elif method not in ("coordination","card_transfer","online"):
+            flash("روش پرداخت انتخاب‌شده معتبر نیست.")
+        elif method=="online":
+            flash("درگاه آنلاین هنوز به پذیرنده بانکی متصل نشده است. برای جلوگیری از پرداخت ناموفق، فعلاً پرداخت آنلاین فعال نیست.")
+        else:
+            details=" | ".join(f"{p.title} × {q}" for p,q in lines)
+            if note: details += " | توضیحات: "+note[:500]
+            order=Order(customer=name,phone=phone_num,details=details,status="ثبت سفارش",tracking_code=make_tracking_code(),payment_method=method,payment_status="در انتظار هماهنگی" if method=="coordination" else "در انتظار تأیید کارت‌به‌کارت",total=total)
+            for p,q in lines: p.stock-=q
+            db.session.add(order); db.session.commit(); session["cart"]={}
+            return render_template("order_success.html",order=order,card_name=os.environ.get("CARD_HOLDER_NAME",""),card_number=os.environ.get("CARD_NUMBER",""))
+    return render_template("checkout.html",items=lines,total=total,card_transfer_enabled=bool(os.environ.get("CARD_NUMBER")))
+
 @app.route("/repairs",methods=["GET","POST"])
 def repairs():
     if request.method=="POST":
-        name=request.form.get("name","").strip()
-        phone_num=request.form.get("phone","").strip()
-        model=request.form.get("model","").strip()
-        issue=request.form.get("issue","").strip()
-        if all([name,phone_num,model,issue]):
-            db.session.add(Repair(name=name,phone=phone_num,model=model,issue=issue))
-            db.session.commit()
-            flash("درخواست تعمیر ثبت شد. برای پیگیری، شماره تماس خود را نگه دارید.")
-            return redirect(url_for("repairs"))
-        flash("همه فیلدها را تکمیل کنید.")
+        name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip()
+        model=request.form.get("model","").strip(); issue=request.form.get("issue","").strip()
+        if name and valid_phone(ph) and model and issue:
+            db.session.add(Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000])); db.session.commit()
+            flash("درخواست تعمیر ثبت شد. برای پیگیری از شماره تماس ثبت‌شده استفاده کنید."); return redirect(url_for("repairs"))
+        flash("اطلاعات واردشده کامل یا معتبر نیست.")
     return render_template("repairs.html")
 
 @app.route("/order",methods=["GET","POST"])
 def order():
+    # سازگاری با لینک‌های قدیمی: سفارش دستی بدون محصول
     if request.method=="POST":
-        name=request.form.get("name","").strip(); phone_num=request.form.get("phone","").strip()
-        details=request.form.get("details","").strip()
-        if name and phone_num and details:
-            db.session.add(Order(customer=name,phone=phone_num,details=details))
-            db.session.commit()
-            flash("سفارش شما ثبت شد. پرداخت آنلاین هنوز فعال نیست؛ برای هماهنگی تماس می‌گیریم.")
-            return redirect(url_for("order"))
-        flash("فیلدها را تکمیل کنید.")
+        name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip(); details=request.form.get("details","").strip()
+        if name and valid_phone(ph) and details:
+            obj=Order(customer=name,phone=ph,details=details[:2000],tracking_code=make_tracking_code(),payment_method="coordination",payment_status="در انتظار هماهنگی")
+            db.session.add(obj); db.session.commit(); return render_template("order_success.html",order=obj,card_name="",card_number="")
+        flash("نام، شماره تماس معتبر و شرح سفارش را وارد کنید.")
     return render_template("order.html")
 
 @app.route("/track",methods=["GET","POST"])
 def track():
     repairs=[]; orders=[]
     if request.method=="POST":
-        phone_num=request.form.get("phone","").strip()
-        repairs=Repair.query.filter_by(phone=phone_num).order_by(Repair.created.desc()).all()
-        orders=Order.query.filter_by(phone=phone_num).order_by(Order.created.desc()).all()
+        ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
+        if valid_phone(ph):
+            repairs=Repair.query.filter_by(phone=ph).order_by(Repair.created.desc()).all()
+            query=Order.query.filter_by(phone=ph)
+            if code: query=query.filter_by(tracking_code=code)
+            orders=query.order_by(Order.created.desc()).all()
     return render_template("track.html",repairs=repairs,orders=orders)
 
-def admin_ok(): return session.get("admin") is True
 @app.route("/admin",methods=["GET","POST"])
 def admin():
     if request.method=="POST":
-        password=request.form.get("password","")
-        if password and password==os.environ.get("ADMIN_PASSWORD",""):
-            session["admin"]=True
+        password=request.form.get("password",""); expected=os.environ.get("ADMIN_PASSWORD","")
+        if expected and secrets.compare_digest(password,expected):
+            session.clear(); session["admin"]=True; session["csrf_token"]=secrets.token_urlsafe(32)
             return redirect(url_for("admin"))
-        flash("رمز مدیریت نامعتبر است.")
+        flash("رمز مدیریت نامعتبر است یا در تنظیمات سرور تعریف نشده است.")
     if not admin_ok(): return render_template("admin_login.html")
-    return render_template("admin.html",products=Product.query.all(),repairs=Repair.query.order_by(Repair.created.desc()).all(),orders=Order.query.order_by(Order.created.desc()).all())
+    return render_template("admin.html",products=Product.query.order_by(Product.id.desc()).all(),repairs=Repair.query.order_by(Repair.created.desc()).all(),orders=Order.query.order_by(Order.created.desc()).all())
 
-@app.route("/admin/logout")
+@app.route("/admin/logout",methods=["POST"])
 def admin_logout():
     session.clear(); return redirect(url_for("index"))
 
 @app.route("/admin/product",methods=["POST"])
 def admin_product():
-    if not admin_ok(): return redirect(url_for("admin"))
+    if not admin_ok(): abort(403)
     title=request.form.get("title","").strip()
     try: price=int(request.form.get("price",0)); stock=int(request.form.get("stock",0))
     except ValueError: flash("قیمت و موجودی باید عدد باشند."); return redirect(url_for("admin"))
-    if not title: flash("نام محصول الزامی است."); return redirect(url_for("admin"))
-    image_name=""
-    f=request.files.get("image")
+    if not title or price<0 or stock<0: flash("نام، قیمت یا موجودی نامعتبر است."); return redirect(url_for("admin"))
+    image_name=""; f=request.files.get("image")
     if f and f.filename:
-        image_name=secure_filename(f.filename)
-        f.save(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
-    db.session.add(Product(title=title,price=price,stock=stock,description=request.form.get("description",""),image=image_name))
-    db.session.commit(); flash("محصول اضافه شد."); return redirect(url_for("admin"))
+        ext=os.path.splitext(secure_filename(f.filename))[1].lower()
+        if ext not in {".jpg",".jpeg",".png",".webp"}:
+            flash("فرمت تصویر باید JPG، PNG یا WebP باشد."); return redirect(url_for("admin"))
+        image_name=uuid.uuid4().hex+ext; f.save(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
+    db.session.add(Product(title=title[:160],price=price,stock=stock,description=request.form.get("description","")[:5000],image=image_name)); db.session.commit()
+    flash("محصول اضافه شد."); return redirect(url_for("admin"))
 
 @app.route("/admin/product/delete/<int:pid>",methods=["POST"])
 def delete_product(pid):
-    if not admin_ok(): return redirect(url_for("admin"))
-    p=Product.query.get_or_404(pid); db.session.delete(p); db.session.commit()
-    flash("محصول حذف شد."); return redirect(url_for("admin"))
+    if not admin_ok(): abort(403)
+    p=Product.query.get_or_404(pid); db.session.delete(p); db.session.commit(); flash("محصول حذف شد."); return redirect(url_for("admin"))
 
 @app.route("/admin/status/<kind>/<int:rid>",methods=["POST"])
 def status(kind,rid):
-    if not admin_ok(): return redirect(url_for("admin"))
-    choices=["ثبت درخواست","در حال بررسی","در حال تعمیر","آماده تحویل","تکمیل‌شده"] if kind=="repair" else ["ثبت سفارش","در حال پردازش","ارسال‌شده","تحویل‌شده"]
+    if not admin_ok(): abort(403)
+    if kind=="repair": obj=Repair.query.get_or_404(rid); choices=["ثبت درخواست","در حال بررسی","در حال تعمیر","آماده تحویل","تکمیل‌شده"]
+    elif kind=="order": obj=Order.query.get_or_404(rid); choices=["ثبت سفارش","در حال پردازش","ارسال‌شده","تحویل‌شده","لغوشده"]
+    else: abort(404)
     new=request.form.get("status")
-    if kind=="repair": obj=Repair.query.get_or_404(rid)
-    elif kind=="order": obj=Order.query.get_or_404(rid); choices=["ثبت سفارش","در حال پردازش","ارسال‌شده","تحویل‌شده"]
-    else: return "Not found",404
     if new in choices: obj.status=new; db.session.commit()
     return redirect(url_for("admin"))
 
-@app.route("/admin/order",methods=["POST"])
-def admin_order():
-    if not admin_ok(): return redirect(url_for("admin"))
-    name=request.form.get("customer","").strip(); ph=request.form.get("phone","").strip(); detail=request.form.get("details","").strip()
-    if name and ph and detail: db.session.add(Order(customer=name,phone=ph,details=detail)); db.session.commit()
+@app.route("/admin/payment/<int:oid>",methods=["POST"])
+def payment_status(oid):
+    if not admin_ok(): abort(403)
+    obj=Order.query.get_or_404(oid); new=request.form.get("payment_status")
+    if new in ["در انتظار پرداخت","در انتظار تأیید کارت‌به‌کارت","پرداخت تأیید شد","عودت داده شد"]:
+        obj.payment_status=new; db.session.commit()
     return redirect(url_for("admin"))
 
 @app.route("/robots.txt")
-def robots(): return "User-agent: *\\nAllow: /\\n",200,{"Content-Type":"text/plain"}
+def robots():
+    return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nSitemap: https://www.pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
 @app.route("/sitemap.xml")
 def sitemap():
-    urls=[url_for("index",_external=True),url_for("repairs",_external=True),url_for("track",_external=True)]
-    urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.all()]
-    return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml"}
+    urls=[url_for("index",_external=True),url_for("repairs",_external=True)]
+    urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.filter(Product.stock>0).all()]
+    return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
+@app.errorhandler(400)
+def bad_request(e): return render_template("error.html",code=400),400
+@app.errorhandler(403)
+def forbidden(e): return render_template("error.html",code=403),403
 @app.errorhandler(404)
 def notfound(e): return render_template("error.html",code=404),404
 @app.errorhandler(500)
-def internal(e):
-    db.session.rollback(); return render_template("error.html",code=500),500
+def internal(e): db.session.rollback(); return render_template("error.html",code=500),500
 
-# Critical fix for the missing product table: initialize schema during app startup.
 with app.app_context():
     db.create_all()
+    # Additive migration for databases created by the earlier version.
+    from sqlalchemy import inspect, text
+    cols={c["name"] for c in inspect(db.engine).get_columns("order")}
+    additions={"tracking_code":"VARCHAR(24)","payment_method":"VARCHAR(30) DEFAULT 'coordination'","payment_status":"VARCHAR(40) DEFAULT 'در انتظار پرداخت'","total":"INTEGER DEFAULT 0"}
+    for name, definition in additions.items():
+        if name not in cols: db.session.execute(text(f'ALTER TABLE "order" ADD COLUMN {name} {definition}'))
+    db.session.commit()
 
-if __name__=="__main__":
-    app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)))
+if __name__=="__main__": app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)))

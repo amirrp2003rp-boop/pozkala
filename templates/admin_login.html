@@ -1,1 +1,1 @@
-{% extends "base.html" %}{% block content %}<section class="formbox"><h1>ورود مدیریت</h1><form method="post"><label>رمز مدیریت<input type="password" name="password" required></label><button class="btn">ورود</button></form></section>{% endblock %}
+{% extends "base.html" %}{% block content %}<section class="formbox"><h1>ورود مدیریت</h1><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token}}"><label>رمز مدیریت<input type="password" name="password" required></label><button class="btn">ورود</button></form></section>{% endblock %}
