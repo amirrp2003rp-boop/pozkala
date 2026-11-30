@@ -1,1 +1,5 @@
-Flask>=3.0\nFlask-SQLAlchemy>=3.1\npsycopg2-binary>=2.9\n
+
+Flask>=3.0
+Flask-SQLAlchemy>=3.1
+psycopg2-binary>=2.9
+gunicorn>=21.2
