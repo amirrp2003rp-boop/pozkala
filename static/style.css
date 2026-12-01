@@ -30,46 +30,22 @@ body.menu-active{overflow:auto}
 @media(max-width:760px){header nav#main-nav{left:12px;width:min(310px,calc(100vw - 24px))} .hero{padding:26px 20px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-/* Pozkala header/menu - authoritative layout */
-body > header, header {
-  display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important;
-  align-items:center !important; justify-content:space-between !important;
-  direction:rtl !important; position:relative !important; z-index:50 !important;
-  overflow:visible !important; min-height:76px !important;
-}
-header .logo { order:1 !important; margin:0 !important; }
-header .menu-toggle {
- order:2 !important; margin:0 auto 0 0 !important; flex:0 0 44px !important;
- width:44px !important;height:44px !important;padding:9px !important;
- display:flex !important;flex-direction:column !important;gap:5px !important;
- align-items:center !important;justify-content:center !important;
- background:transparent !important;border:1px solid #456779 !important;
- border-radius:12px !important;box-shadow:none !important;
-}
-header .menu-toggle span {width:23px!important;height:2px!important;display:block!important;background:#fff!important;border-radius:4px!important; }
-header nav#main-nav {
- display:none !important; position:absolute !important; top:calc(100% + 8px) !important;
- left:6% !important; right:auto !important; bottom:auto !important;
- width:min(300px,calc(100vw - 24px)) !important; max-height:calc(100vh - 120px) !important;
- overflow:auto !important; flex-direction:column !important; flex-wrap:nowrap !important;
- gap:3px !important; padding:12px !important; margin:0 !important;
- background:#0b2538 !important; border:1px solid #345367 !important;
- border-radius:15px !important;box-shadow:0 18px 40px #06152155 !important;
- opacity:0 !important;visibility:hidden !important;transform:translateY(-8px) !important;
- transition:opacity .2s ease,transform .2s ease,visibility .2s ease !important;
-}
-header nav#main-nav.open {
- display:flex !important;opacity:1 !important;visibility:visible !important;
- transform:translateY(0) !important;
-}
-header nav#main-nav a {
- display:block!important;width:100%!important;color:#fff!important;
- text-decoration:none!important;padding:11px 12px!important;
- border-radius:9px!important;white-space:normal!important;
-}
-header nav#main-nav a:hover {background:#173d53!important;color:#8ff0df!important}
-header nav#main-nav .menu-close {display:none!important}
-header nav#main-nav {padding-top:12px!important}
-@media(max-width:760px){
- header nav#main-nav{left:12px!important;width:min(300px,calc(100vw - 24px))!important}
-}
+/* Definitive header/menu layout */
+header{display:flex!important;align-items:center!important;justify-content:space-between!important;flex-wrap:nowrap!important;direction:rtl!important;min-height:76px!important;gap:14px!important}
+header .logo{order:1!important;margin-inline-start:auto!important}
+header .menu-toggle{order:2!important;margin:0!important;flex:0 0 46px!important;width:46px!important;height:46px!important;background:transparent!important;border:1px solid #547486!important;border-radius:12px!important;display:flex!important;gap:5px!important}
+header .menu-toggle span{width:24px!important;height:2px!important;background:#fff!important;display:block!important}
+header nav#main-nav{display:flex!important;position:absolute!important;top:calc(100% + 8px)!important;right:6%!important;left:auto!important;width:min(320px,calc(100vw - 24px))!important;max-height:calc(100vh - 120px)!important;overflow-y:auto!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;gap:3px!important;padding:12px!important;margin:0!important;background:#0b2538!important;border:1px solid #28485a!important;border-radius:16px!important;box-shadow:0 18px 45px #06152155!important;z-index:1002!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;transform:translateY(-8px)!important;transition:opacity .2s ease,transform .2s ease,visibility .2s ease!important}
+header nav#main-nav.open{opacity:1!important;visibility:visible!important;pointer-events:auto!important;transform:translateY(0)!important}
+header nav#main-nav a{display:block!important;width:100%!important;padding:11px 13px!important;color:white!important;border-radius:9px!important;white-space:normal!important}
+header nav#main-nav a:hover{background:#173d53!important;color:#8ff0df!important}
+.menu-backdrop{display:none!important}
+@media(max-width:760px){header{padding:14px 18px!important}header nav#main-nav{right:12px!important}}
+/* Subtle entrance and hover motion */
+.hero{animation:pozFadeUp .55s ease both}
+.product,.formbox,.detail,.tracking{transition:transform .22s ease,box-shadow .22s ease}
+.product:hover,.formbox:hover,.detail:hover,.tracking:hover{transform:translateY(-3px);box-shadow:0 14px 30px #15374c15}
+.btn,button{transition:transform .18s ease,filter .18s ease}
+.btn:hover,button:hover{transform:translateY(-1px)}
+@keyframes pozFadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
