@@ -36,6 +36,7 @@ class Repair(db.Model):
     issue=db.Column(db.Text,nullable=False)
     status=db.Column(db.String(40),default="ثبت درخواست")
     created=db.Column(db.DateTime,default=datetime.utcnow)
+    tracking_code=db.Column(db.String(24),unique=True,index=True)
 class Order(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     customer=db.Column(db.String(120),nullable=False)
@@ -129,6 +130,8 @@ def checkout():
             flash("نام و شماره تماس معتبر را وارد کنید.")
         elif method not in ("coordination","card_transfer","online"):
             flash("روش پرداخت انتخاب‌شده معتبر نیست.")
+        elif any(q>p.stock for p,q in lines):
+            flash("موجودی یکی از محصولات تغییر کرده؛ سبد خرید را بازبینی کنید.")
         elif method=="online":
             flash("درگاه آنلاین هنوز به پذیرنده بانکی متصل نشده است. برای جلوگیری از پرداخت ناموفق، فعلاً پرداخت آنلاین فعال نیست.")
         else:
@@ -146,7 +149,7 @@ def repairs():
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip()
         model=request.form.get("model","").strip(); issue=request.form.get("issue","").strip()
         if name and valid_phone(ph) and model and issue:
-            db.session.add(Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000])); db.session.commit()
+            db.session.add(Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000],tracking_code=make_tracking_code())); db.session.commit()
             flash("درخواست تعمیر ثبت شد. برای پیگیری از شماره تماس ثبت‌شده استفاده کنید."); return redirect(url_for("repairs"))
         flash("اطلاعات واردشده کامل یا معتبر نیست.")
     return render_template("repairs.html")
@@ -170,7 +173,7 @@ def track():
         if valid_phone(ph) and code:
             query=Order.query.filter_by(phone=ph,tracking_code=code)
             orders=query.order_by(Order.created.desc()).all()
-            # Repair requests are not shown here unless a dedicated repair-code system is introduced.
+            repairs=Repair.query.filter_by(phone=ph,tracking_code=code).order_by(Repair.created.desc()).all()
     return render_template("track.html",repairs=repairs,orders=orders)
 
 @app.route("/admin",methods=["GET","POST"])
@@ -275,6 +278,8 @@ with app.app_context():
     db.create_all()
     # Additive migration for databases created by the earlier version.
     from sqlalchemy import inspect, text
+    rcols={c["name"] for c in inspect(db.engine).get_columns("repair")}
+    if "tracking_code" not in rcols: db.session.execute(text("ALTER TABLE repair ADD COLUMN tracking_code VARCHAR(24"))
     cols={c["name"] for c in inspect(db.engine).get_columns("order")}
     additions={"tracking_code":"VARCHAR(24)","payment_method":"VARCHAR(30) DEFAULT 'coordination'","payment_status":"VARCHAR(40) DEFAULT 'در انتظار پرداخت'","total":"INTEGER DEFAULT 0"}
     for name, definition in additions.items():
