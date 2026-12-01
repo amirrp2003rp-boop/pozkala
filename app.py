@@ -338,11 +338,11 @@ def payment_status(oid):
 
 @app.route("/buy-pos")
 def buy_pos():
-    return render_template("landing.html", products=Product.query.filter(Product.stock>0).all(), page_title="خرید کارتخوان | پوزکالا", page_heading="خرید کارتخوان", page_text="محصولات موجود کارتخوان را بررسی و برای ثبت سفارش انتخاب کنید.")
+    return render_template("landing.html", products=Product.query.filter(Product.stock>0).all(), page_title="خرید و فروش کارتخوان و دستگاه پوز | پوزکالا", page_heading="خرید کارتخوان و دستگاه پوز", page_text="برای خرید کارتخوان یا دستگاه پوز، قیمت، مشخصات و موجودی محصولات را در پوزکالا بررسی کنید و پس از ورود به حساب مشتری سفارش خود را ثبت کنید.")
 
 @app.route("/mobile-pos")
 def mobile_pos():
-    return render_template("landing.html", products=Product.query.filter(Product.stock>0).all(), page_title="کارتخوان سیار | پوزکالا", page_heading="کارتخوان سیار", page_text="برای مشاهده دستگاه‌های موجود و انتخاب کارتخوان مناسب، محصولات فروشگاه را بررسی کنید.")
+    return render_template("landing.html", products=Product.query.filter(Product.stock>0).all(), page_title="خرید کارتخوان سیار | قیمت دستگاه پوز سیار | پوزکالا", page_heading="خرید کارتخوان سیار", page_text="مشاهده کارتخوان‌های سیار موجود، بررسی مشخصات و قیمت و انتخاب دستگاه مناسب از محصولات پوزکالا.")
 
 @app.route("/compare")
 def compare():
