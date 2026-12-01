@@ -1,5 +1,5 @@
-import os, re, secrets, uuid
-from datetime import datetime
+import os, re, secrets, uuid, time
+from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
@@ -70,7 +70,21 @@ def valid_phone(value):
 def admin_ok(): return session.get("admin") is True
 
 def make_tracking_code():
-    return secrets.token_hex(4).upper()
+    # Longer unpredictable codes reduce collision and guessing risk.
+    return secrets.token_hex(8).upper()
+# Basic per-process throttling for the public tracking form. For multi-worker deployments,
+# configure an edge/proxy rate limiter as well.
+_tracking_attempts = {}
+def tracking_rate_limited(ip):
+    now=time.time(); window=300; limit=15
+    bucket=[t for t in _tracking_attempts.get(ip,[]) if now-t<window]
+    if len(bucket)>=limit:
+        _tracking_attempts[ip]=bucket; return True
+    bucket.append(now); _tracking_attempts[ip]=bucket
+    if len(_tracking_attempts)>5000:
+        for k in list(_tracking_attempts)[:1000]: _tracking_attempts.pop(k,None)
+    return False
+
 
 @app.route("/")
 def index():
@@ -169,8 +183,11 @@ def order():
 def track():
     repairs=[]; orders=[]
     if request.method=="POST":
+        ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
         ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
-        if valid_phone(ph) and code:
+        if tracking_rate_limited("track:"+ip):
+            flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر دوباره تلاش کنید.")
+        elif valid_phone(ph) and code:
             query=Order.query.filter_by(phone=ph,tracking_code=code)
             orders=query.order_by(Order.created.desc()).all()
             repairs=Repair.query.filter_by(phone=ph,tracking_code=code).order_by(Repair.created.desc()).all()
@@ -179,6 +196,10 @@ def track():
 @app.route("/admin",methods=["GET","POST"])
 def admin():
     if request.method=="POST":
+        ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+        if tracking_rate_limited("admin:"+ip):
+            flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر تلاش کنید.")
+            return render_template("admin_login.html")
         password=request.form.get("password",""); expected=os.environ.get("ADMIN_PASSWORD","")
         if expected and secrets.compare_digest(password,expected):
             session.clear(); session["admin"]=True; session["csrf_token"]=secrets.token_urlsafe(32)
@@ -259,11 +280,11 @@ def contact():
 
 @app.route("/robots.txt")
 def robots():
-    return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nSitemap: https://www.pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
+    return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nDisallow: /track\nDisallow: /order\nSitemap: https://www.pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
 @app.route("/sitemap.xml")
 def sitemap():
     urls=[url_for("index",_external=True),url_for("buy_pos",_external=True),url_for("mobile_pos",_external=True),url_for("compare",_external=True),url_for("guide",_external=True),url_for("repairs",_external=True),url_for("about",_external=True),url_for("contact",_external=True)]
-    urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.filter(Product.stock>0).all()]
+    urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.all()]
     return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
 @app.errorhandler(400)
 def bad_request(e): return render_template("error.html",code=400),400
@@ -279,7 +300,7 @@ with app.app_context():
     # Additive migration for databases created by the earlier version.
     from sqlalchemy import inspect, text
     rcols={c["name"] for c in inspect(db.engine).get_columns("repair")}
-    if "tracking_code" not in rcols: db.session.execute(text("ALTER TABLE repair ADD COLUMN tracking_code VARCHAR(24"))
+    if "tracking_code" not in rcols: db.session.execute(text("ALTER TABLE repair ADD COLUMN tracking_code VARCHAR(24)"))
     cols={c["name"] for c in inspect(db.engine).get_columns("order")}
     additions={"tracking_code":"VARCHAR(24)","payment_method":"VARCHAR(30) DEFAULT 'coordination'","payment_status":"VARCHAR(40) DEFAULT 'در انتظار پرداخت'","total":"INTEGER DEFAULT 0"}
     for name, definition in additions.items():
