@@ -36,6 +36,6 @@ main{max-width:1100px;margin:30px auto;padding:0 18px;min-height:60vh}.hero{disp
 /* Header alignment update: brand group pinned to the right in RTL */
 .site-header{direction:rtl!important;justify-content:flex-start!important}
 .header-brand-group{direction:rtl!important;display:flex!important;align-items:center!important;gap:14px!important;margin-right:0!important;margin-left:auto!important}
-.site-header .logo{order:1!important;text-align:right!important}
-.site-header .menu-toggle{order:2!important}
+.site-header .menu-toggle{order:1!important}
+.site-header .logo{order:2!important;text-align:right!important}
 @media(max-width:760px){.header-brand-group{gap:12px!important}}
