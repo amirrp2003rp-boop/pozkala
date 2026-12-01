@@ -248,7 +248,7 @@ def guide():
 
 @app.route("/about")
 def about():
-    return render_template("simple.html", page_title="درباره پوزکالا | پوز کالا", heading="درباره پوزکالا", content="پوزکالا (پوز کالا) با هدف ارائه محصولات کارتخوان و ثبت درخواست خدمات تعمیر فعالیت می‌کند.")
+    return render_template("simple.html", page_title="درباره پوزکالا | پوز کالا", heading="درباره پوزکالا", content="پوزکالا با هدف ارائه محصولات کارتخوان و ثبت درخواست خدمات تعمیر فعالیت می‌کند.")
 
 @app.route("/contact")
 def contact():
