@@ -167,11 +167,10 @@ def track():
     repairs=[]; orders=[]
     if request.method=="POST":
         ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
-        if valid_phone(ph):
-            repairs=Repair.query.filter_by(phone=ph).order_by(Repair.created.desc()).all()
-            query=Order.query.filter_by(phone=ph)
-            if code: query=query.filter_by(tracking_code=code)
+        if valid_phone(ph) and code:
+            query=Order.query.filter_by(phone=ph,tracking_code=code)
             orders=query.order_by(Order.created.desc()).all()
+            # Repair requests are not shown here unless a dedicated repair-code system is introduced.
     return render_template("track.html",repairs=repairs,orders=orders)
 
 @app.route("/admin",methods=["GET","POST"])
@@ -199,8 +198,10 @@ def admin_product():
     image_name=""; f=request.files.get("image")
     if f and f.filename:
         ext=os.path.splitext(secure_filename(f.filename))[1].lower()
-        if ext not in {".jpg",".jpeg",".png",".webp"}:
-            flash("فرمت تصویر باید JPG، PNG یا WebP باشد."); return redirect(url_for("admin"))
+        data=f.read(16); f.seek(0)
+        signatures={".jpg":data.startswith(bytes.fromhex("ffd8ff")),".jpeg":data.startswith(bytes.fromhex("ffd8ff")),".png":data.startswith(bytes.fromhex("89504e470d0a1a0a")),".webp":data.startswith(b"RIFF") and data[8:12]==b"WEBP"}
+        if ext not in signatures or not signatures.get(ext):
+            flash("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WebP نیست."); return redirect(url_for("admin"))
         image_name=uuid.uuid4().hex+ext; f.save(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
     db.session.add(Product(title=title[:160],price=price,stock=stock,description=request.form.get("description","")[:5000],image=image_name)); db.session.commit()
     flash("محصول اضافه شد."); return redirect(url_for("admin"))
@@ -228,12 +229,37 @@ def payment_status(oid):
         obj.payment_status=new; db.session.commit()
     return redirect(url_for("admin"))
 
+
+@app.route("/buy-pos")
+def buy_pos():
+    return render_template("landing.html", products=Product.query.filter(Product.stock>0).all(), page_title="خرید کارتخوان | پوزکالا", page_heading="خرید کارتخوان", page_text="محصولات موجود کارتخوان را بررسی و برای ثبت سفارش انتخاب کنید.")
+
+@app.route("/mobile-pos")
+def mobile_pos():
+    return render_template("landing.html", products=Product.query.filter(Product.stock>0).all(), page_title="کارتخوان سیار | پوزکالا", page_heading="کارتخوان سیار", page_text="برای مشاهده دستگاه‌های موجود و انتخاب کارتخوان مناسب، محصولات فروشگاه را بررسی کنید.")
+
+@app.route("/compare")
+def compare():
+    return render_template("simple.html", page_title="مقایسه کارتخوان‌ها | پوزکالا", heading="مقایسه کارتخوان‌ها", content="مقایسه دستگاه‌ها بر اساس مشخصات درج‌شده در صفحه محصولات انجام دهید.", products=Product.query.filter(Product.stock>0).all())
+
+@app.route("/guide")
+def guide():
+    return render_template("simple.html", page_title="راهنمای خرید کارتخوان | پوزکالا", heading="راهنمای خرید کارتخوان", content="هنگام انتخاب کارتخوان به نوع استفاده، پوشش ارتباطی، شرایط ارائه خدمات، هزینه‌ها و پشتیبانی توجه کنید. مشخصات هر محصول را پیش از سفارش بررسی کنید.")
+
+@app.route("/about")
+def about():
+    return render_template("simple.html", page_title="درباره پوزکالا | پوز کالا", heading="درباره پوزکالا", content="پوزکالا (پوز کالا) با هدف ارائه محصولات کارتخوان و ثبت درخواست خدمات تعمیر فعالیت می‌کند.")
+
+@app.route("/contact")
+def contact():
+    return render_template("simple.html", page_title="تماس با پوزکالا", heading="تماس با پوزکالا", content="برای ارتباط با پوزکالا از شماره تماس و لینک شبکه اجتماعی درج‌شده در پایین سایت استفاده کنید.")
+
 @app.route("/robots.txt")
 def robots():
     return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nSitemap: https://www.pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
 @app.route("/sitemap.xml")
 def sitemap():
-    urls=[url_for("index",_external=True),url_for("repairs",_external=True)]
+    urls=[url_for("index",_external=True),url_for("buy_pos",_external=True),url_for("mobile_pos",_external=True),url_for("compare",_external=True),url_for("guide",_external=True),url_for("repairs",_external=True),url_for("about",_external=True),url_for("contact",_external=True)]
     urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.filter(Product.stock>0).all()]
     return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
 @app.errorhandler(400)
