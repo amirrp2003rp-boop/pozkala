@@ -144,6 +144,9 @@ def cart_update():
 
 @app.route("/checkout",methods=["GET","POST"])
 def checkout():
+    if not customer_ok():
+        flash("برای ثبت سفارش، ابتدا وارد حساب مشتری شوید یا ثبت‌نام کنید.")
+        return redirect(url_for("login"))
     cart_data=session.get("cart",{}); lines=[]; total=0
     for key,qty in cart_data.items():
         p=Product.query.get(int(key))
@@ -174,6 +177,9 @@ def checkout():
 
 @app.route("/repairs",methods=["GET","POST"])
 def repairs():
+    if not customer_ok():
+        flash("برای ثبت درخواست تعمیر، ابتدا وارد حساب مشتری شوید یا ثبت‌نام کنید.")
+        return redirect(url_for("login"))
     submitted=None
     if request.method=="POST":
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip()
@@ -187,6 +193,9 @@ def repairs():
 
 @app.route("/order",methods=["GET","POST"])
 def order():
+    if not customer_ok():
+        flash("برای ثبت سفارش، ابتدا وارد حساب مشتری شوید یا ثبت‌نام کنید.")
+        return redirect(url_for("login"))
     # سازگاری با لینک‌های قدیمی: سفارش دستی بدون محصول
     if request.method=="POST":
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip(); details=request.form.get("details","").strip()
@@ -243,14 +252,18 @@ def account():
 @app.route("/portal",methods=["GET","POST"])
 @app.route("/track",methods=["GET","POST"])
 def track():
+    if not customer_ok():
+        flash("برای پیگیری سفارش‌ها و تعمیرات، وارد حساب مشتری شوید.")
+        return redirect(url_for("login"))
+    c=current_customer()
     repairs=[]; orders=[]
     if request.method=="POST":
         ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
         ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
         if tracking_rate_limited("track:"+ip): flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر دوباره تلاش کنید.")
         elif valid_phone(ph) and code:
-            orders=Order.query.filter_by(phone=ph,tracking_code=code).order_by(Order.created.desc()).all()
-            repairs=Repair.query.filter_by(phone=ph,tracking_code=code).order_by(Repair.created.desc()).all()
+            orders=Order.query.filter_by(customer_id=c.id,tracking_code=code).order_by(Order.created.desc()).all()
+            repairs=Repair.query.filter_by(customer_id=c.id,tracking_code=code).order_by(Repair.created.desc()).all()
     return render_template("track.html",repairs=repairs,orders=orders)
 
 @app.route("/admin",methods=["GET","POST"])
@@ -375,6 +388,20 @@ with app.app_context():
     additions={"tracking_code":"VARCHAR(24)","payment_method":"VARCHAR(30) DEFAULT 'coordination'","payment_status":"VARCHAR(40) DEFAULT 'در انتظار پرداخت'","total":"INTEGER DEFAULT 0","customer_id":"INTEGER"}
     for name, definition in additions.items():
         if name not in cols: db.session.execute(text(f'ALTER TABLE "order" ADD COLUMN {name} {definition}'))
+    db.session.commit()
+    # Backfill tracking codes for legacy records and attach records to a customer
+    # only when the phone number matches exactly one registered account.
+    customers_by_phone={}
+    for c in Customer.query.all():
+        customers_by_phone.setdefault(c.phone, []).append(c)
+    for obj in Order.query.filter((Order.tracking_code == None) | (Order.customer_id == None)).all():
+        if not obj.tracking_code: obj.tracking_code=make_tracking_code()
+        matches=customers_by_phone.get(obj.phone, [])
+        if obj.customer_id is None and len(matches)==1: obj.customer_id=matches[0].id
+    for obj in Repair.query.filter((Repair.tracking_code == None) | (Repair.customer_id == None)).all():
+        if not obj.tracking_code: obj.tracking_code=make_tracking_code()
+        matches=customers_by_phone.get(obj.phone, [])
+        if obj.customer_id is None and len(matches)==1: obj.customer_id=matches[0].id
     db.session.commit()
 
 if __name__=="__main__": app.run(host="0.0.0.0",port=int(os.environ.get("PORT",5000)))
