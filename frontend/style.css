@@ -8,8 +8,10 @@ body {
     background: #f5f6f8;
     margin: 0;
     color: #222;
+    direction: rtl;
 }
 
+/* هدر */
 header {
     background: white;
     padding: 16px 4%;
@@ -19,9 +21,13 @@ header {
     flex-wrap: wrap;
     direction: rtl;
     width: 100%;
+    position: relative;
+    z-index: 100;
 }
 
+/* برند و منوی همبرگری */
 .header-brand {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -39,36 +45,96 @@ header {
     border: 0;
     background: #c91825;
     color: white;
-    padding: 12px 18px;
+    padding: 10px 15px;
     border-radius: 10px;
     font-size: 22px;
     cursor: pointer;
+    transition: background 0.2s;
 }
 
-input {
+.menu-btn:hover {
+    background: #a91420;
+}
+
+/* منوی بازشونده */
+.dropdown-menu {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    width: 240px;
+    max-height: 80vh;
+    overflow-y: auto;
+    background: white;
+    border: 1px solid #eee;
+    border-radius: 14px;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.12);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    z-index: 9999;
+    direction: rtl;
+}
+
+.dropdown-menu a {
+    text-decoration: none;
+    color: #222;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    transition: background 0.2s, color 0.2s;
+}
+
+.dropdown-menu a:hover {
+    background: #fff0f1;
+    color: #c91825;
+}
+
+/* جستجو */
+header input {
     flex: 1;
     min-width: 200px;
     padding: 12px;
     border: 1px solid #ddd;
     border-radius: 10px;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
 }
 
-button {
+header input:focus {
+    border-color: #c91825;
+}
+
+header > button {
     border: 0;
     background: #c91825;
     color: white;
     padding: 12px 18px;
     border-radius: 10px;
+    cursor: pointer;
+    font-family: inherit;
 }
 
+/* دسته بندی */
 nav {
     background: white;
     display: flex;
     gap: 20px;
     padding: 14px 4%;
-    overflow: auto;
+    overflow-x: auto;
+    white-space: nowrap;
 }
 
+nav span {
+    cursor: pointer;
+    transition: color 0.2s;
+}
+
+nav span:hover {
+    color: #c91825;
+}
+
+/* بنر اصلی */
 .hero {
     margin: 20px 4%;
     padding: 30px;
@@ -76,10 +142,20 @@ nav {
     background: linear-gradient(120deg, #fff, #ffe8e9);
 }
 
+.hero h1 {
+    font-size: 26px;
+}
+
+.hero p {
+    color: #555;
+}
+
+/* عنوان محصولات */
 h2 {
     margin: 20px 4%;
 }
 
+/* شبکه محصولات */
 .grid {
     padding: 0 4%;
     display: grid;
@@ -91,6 +167,12 @@ h2 {
     background: white;
     border-radius: 16px;
     padding: 16px;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.grid article:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
 }
 
 .grid img {
@@ -103,6 +185,16 @@ h2 {
     font-size: 16px;
 }
 
+.grid p {
+    color: #c91825;
+    font-weight: bold;
+}
+
+.grid small {
+    color: #666;
+}
+
+/* فوتر */
 footer {
     margin-top: 40px;
     padding: 30px;
@@ -110,9 +202,72 @@ footer {
     text-align: center;
 }
 
-@media(max-width:600px) {
-    header {
-        align-items: center;
-    }
+footer a {
+    color: #c91825;
+    text-decoration: none;
 }
 
+/* موبایل */
+@media (max-width: 600px) {
+    header {
+        padding: 12px 3%;
+        gap: 10px;
+    }
+
+    .brand {
+        font-size: 22px;
+    }
+
+    .menu-btn {
+        padding: 10px 13px;
+        font-size: 20px;
+    }
+
+    header input {
+        min-width: 0;
+        width: 100%;
+        flex-basis: 100%;
+        order: 3;
+    }
+
+    header > button {
+        order: 4;
+        width: 100%;
+    }
+
+    .dropdown-menu {
+        width: 230px;
+    }
+
+    nav {
+        gap: 15px;
+        padding: 12px 3%;
+    }
+
+    .hero {
+        margin: 15px 3%;
+        padding: 22px;
+    }
+
+    .hero h1 {
+        font-size: 22px;
+    }
+
+    .grid {
+        padding: 0 3%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .grid article {
+        padding: 12px;
+    }
+
+    .grid img {
+        height: 140px;
+    }
+
+    .grid h3 {
+        font-size: 14px;
+    }
+}
