@@ -2,7 +2,7 @@
 * {
     box-sizing: border-box;
 }
-
+body { background: yellow !important; }
 body {
     font-family: Tahoma, Arial, sans-serif;
     background: #f5f6f8;
@@ -115,7 +115,4 @@ footer {
     header {
         align-items: center;
     }
-}
-body {
-    background: yellow !important;
 }
