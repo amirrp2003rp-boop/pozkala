@@ -13,4 +13,10 @@ h2{margin:20px 4%}
 .grid h3{font-size:16px}
 footer{margin-top:40px;padding:30px;background:white;text-align:center}
 @media(max-width:600px){header{align-items:stretch}}
+header {
+    direction: rtl;
+}
 
+.brand {
+    margin-right: auto;
+}
