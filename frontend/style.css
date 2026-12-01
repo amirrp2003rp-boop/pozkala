@@ -2,7 +2,7 @@
 * {
     box-sizing: border-box;
 }
-body { background: yellow !important; }
+
 body {
     font-family: Tahoma, Arial, sans-serif;
     background: #f5f6f8;
@@ -26,7 +26,6 @@ header {
     align-items: center;
     gap: 10px;
     flex-shrink: 0;
-    margin-left: auto;
 }
 
 .brand {
@@ -116,3 +115,4 @@ footer {
         align-items: center;
     }
 }
+
