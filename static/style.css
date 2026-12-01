@@ -33,9 +33,10 @@ main{max-width:1100px;margin:30px auto;padding:0 18px;min-height:60vh}.hero{disp
 @media(max-width:760px){.site-header{padding:12px 16px;min-height:70px}main{margin:18px auto;padding:0 12px}.hero{flex-direction:column;text-align:center;align-items:stretch;gap:24px;padding:26px 20px;border-radius:22px}.hero h1{font-size:clamp(1.65rem,7vw,2.2rem);line-height:1.5}.hero p{font-size:1rem;line-height:1.9}.hero>div:first-child{display:flex;flex-direction:column;align-items:stretch}.hero .btn{width:100%;text-align:center;margin:5px 0}.hero-art{order:2;align-self:center;width:min(76%,300px);min-width:0;padding:26px;font-size:2.7rem;margin:8px 0 4px}.hero-art span{font-size:1.05rem}.grid{grid-template-columns:1fr}.formbox,.product,.detail{padding:17px}.site-header nav#main-nav{right:12px;left:auto;width:min(320px,calc(100vw - 24px))}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
-/* Header alignment update: brand group pinned to the right in RTL */
+/* Final header arrangement: group pinned to the right, brand on the left,
+   hamburger on the right within the group. */
 .site-header{direction:rtl!important;justify-content:flex-start!important}
-.header-brand-group{direction:rtl!important;display:flex!important;align-items:center!important;gap:14px!important;margin-right:0!important;margin-left:auto!important}
-.site-header .menu-toggle{order:1!important}
-.site-header .logo{order:2!important;text-align:right!important}
+.header-brand-group{direction:ltr!important;display:flex!important;align-items:center!important;gap:14px!important;margin-right:0!important;margin-left:auto!important}
+.site-header .logo{order:1!important;text-align:right!important}
+.site-header .menu-toggle{order:2!important}
 @media(max-width:760px){.header-brand-group{gap:12px!important}}
