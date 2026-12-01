@@ -116,3 +116,6 @@ footer {
         align-items: center;
     }
 }
+body {
+    background: yellow !important;
+}
