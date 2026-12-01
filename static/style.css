@@ -6,3 +6,31 @@ button:disabled{opacity:.5;cursor:not-allowed}.table-wrap{overflow-x:auto}table{
 
 /* Site-wide hamburger menu */
 .menu-toggle{display:block;background:transparent;border:1px solid #567283;padding:10px;border-radius:10px;order:2}header .logo{order:1}header nav{display:none;order:3;width:100%;flex-direction:column;gap:0;padding:8px 0;margin-top:8px;background:#102d42;border-radius:12px}header nav.open{display:flex}header nav a{padding:12px 10px;border-bottom:1px solid #28485a}header nav a:last-child{border-bottom:0}.menu-toggle span{transition:transform .2s ease,opacity .2s ease}header nav.open a:hover{background:#173d53;border-radius:8px}
+
+/* RTL off-canvas hamburger navigation */
+header{position:relative;z-index:20;flex-wrap:nowrap}header .logo{order:1}header .menu-toggle{order:2;margin-inline-start:auto}header nav#main-nav{position:fixed;top:0;right:0;bottom:0;width:min(330px,86vw);height:100dvh;overflow-y:auto;z-index:1001;background:#0b2538;color:#fff;display:flex;flex-direction:column;gap:0;padding:72px 22px 24px;border-radius:0 0 0 18px;box-shadow:-20px 0 55px #0003;transform:translateX(110%);visibility:hidden;transition:transform .28s ease,visibility .28s;order:unset;margin:0}header nav#main-nav.open{transform:translateX(0);visibility:visible}header nav#main-nav a{color:#fff;padding:15px 10px;border-bottom:1px solid #28485a;font-size:1rem}header nav#main-nav a:hover{background:#173d53;color:#8ff0df}header nav#main-nav .menu-close{position:absolute;top:16px;left:16px;background:transparent;border:1px solid #567283;color:#fff;font-size:1.8rem;line-height:1;padding:5px 12px;border-radius:10px} .menu-backdrop{position:fixed;inset:0;background:#07152299;border:0;border-radius:0;padding:0;z-index:1000;display:block;opacity:0;visibility:hidden;transition:opacity .28s ease,visibility .28s ease} .menu-backdrop.open{opacity:1;visibility:visible}body.menu-active{overflow:hidden}header .menu-toggle{display:block;background:transparent;border:1px solid #567283;padding:10px;border-radius:10px}header .menu-toggle span{display:block;width:24px;height:2px;background:#fff;margin:5px;border-radius:3px;transition:transform .2s ease,opacity .2s ease}@media(prefers-reduced-motion:reduce){header nav#main-nav,.menu-backdrop{transition:none}}
+
+/* Pozkala compact dropdown menu + subtle site motion */
+header{position:relative;z-index:20;overflow:visible}
+header nav#main-nav{position:absolute!important;top:calc(100% + 10px)!important;right:6%!important;left:auto!important;bottom:auto!important;width:min(320px,88vw)!important;height:auto!important;max-height:calc(100vh - 130px)!important;overflow-y:auto!important;z-index:1002!important;display:flex!important;flex-direction:column!important;gap:0!important;padding:12px!important;margin:0!important;border-radius:16px!important;background:#0b2538!important;box-shadow:0 18px 45px #06152155!important;transform:translateY(-8px) scale(.98)!important;transform-origin:top right!important;opacity:0!important;visibility:hidden!important;transition:opacity .2s ease,transform .2s ease,visibility .2s!important}
+header nav#main-nav.open{transform:translateY(0) scale(1)!important;opacity:1!important;visibility:visible!important}
+header nav#main-nav a{padding:12px 14px!important;border-bottom:1px solid #28485a!important;border-radius:9px!important;color:white!important;transition:background .16s ease,color .16s ease,transform .16s ease!important}
+header nav#main-nav a:hover{background:#173d53!important;color:#8ff0df!important;transform:translateX(-3px)}
+header nav#main-nav .menu-close{position:static!important;align-self:flex-end!important;margin:0 0 6px!important;background:transparent!important;border:1px solid #567283!important;color:white!important;font-size:1.35rem!important;line-height:1!important;padding:5px 10px!important;border-radius:9px!important}
+.menu-backdrop{display:none!important}
+body.menu-active{overflow:auto!important}
+.menu-toggle span{transition:transform .22s ease,opacity .22s ease!important}
+.menu-toggle[aria-expanded=true] span:first-child{transform:translateY(7px) rotate(45deg)}
+.menu-toggle[aria-expanded=true] span:nth-child(2){opacity:0}
+.menu-toggle[aria-expanded=true] span:last-child{transform:translateY(-7px) rotate(-45deg)}
+/* Lightweight motion throughout the page */
+@keyframes pozFadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+.hero{animation:pozFadeUp .55s ease both}
+.product,.formbox,.detail,.tracking,.band{animation:pozFadeUp .45s ease both}
+.product,.btn,button,.hero-art{transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}
+.product:hover{transform:translateY(-4px);box-shadow:0 16px 32px #15374c15}
+.btn:hover,button:hover{transform:translateY(-1px);box-shadow:0 7px 18px #007d7d20}
+.hero-art{animation:pozFloat 5s ease-in-out infinite alternate}
+@keyframes pozFloat{from{transform:rotate(-4deg) translateY(0)}to{transform:rotate(-2deg) translateY(-7px)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(max-width:760px){header nav#main-nav{right:12px!important;width:min(320px,calc(100vw - 24px))!important}}
