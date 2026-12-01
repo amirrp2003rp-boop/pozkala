@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 secret = os.environ.get("SECRET_KEY")
@@ -28,6 +29,14 @@ class Product(db.Model):
     stock=db.Column(db.Integer,nullable=False,default=0)
     description=db.Column(db.Text,default="")
     image=db.Column(db.String(255),default="")
+class Customer(db.Model):
+    id=db.Column(db.Integer,primary_key=True)
+    username=db.Column(db.String(80),nullable=False,unique=True,index=True)
+    password_hash=db.Column(db.String(255),nullable=False)
+    name=db.Column(db.String(120),nullable=False)
+    phone=db.Column(db.String(30),nullable=False,index=True)
+    created=db.Column(db.DateTime,default=datetime.utcnow)
+
 class Repair(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     name=db.Column(db.String(120),nullable=False)
@@ -37,6 +46,7 @@ class Repair(db.Model):
     status=db.Column(db.String(40),default="ثبت درخواست")
     created=db.Column(db.DateTime,default=datetime.utcnow)
     tracking_code=db.Column(db.String(24),unique=True,index=True)
+    customer_id=db.Column(db.Integer,db.ForeignKey("customer.id"),nullable=True,index=True)
 class Order(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     customer=db.Column(db.String(120),nullable=False)
@@ -48,6 +58,7 @@ class Order(db.Model):
     payment_method=db.Column(db.String(30),default="coordination")
     payment_status=db.Column(db.String(30),default="در انتظار پرداخت")
     total=db.Column(db.Integer,default=0)
+    customer_id=db.Column(db.Integer,db.ForeignKey("customer.id"),nullable=True,index=True)
 
 @app.before_request
 def csrf_protect():
@@ -62,12 +73,16 @@ def common():
     if "csrf_token" not in session: session["csrf_token"] = secrets.token_urlsafe(32)
     return {"phone":os.environ.get("PUBLIC_PHONE", "09935993018"),
             "social":os.environ.get("SOCIAL_URL", "https://binom.ir/u/kafinet1/"),
-            "csrf_token":session["csrf_token"], "cart_count":sum(session.get("cart",{}).values())}
+            "csrf_token":session["csrf_token"], "cart_count":sum(session.get("cart",{}).values()), "current_customer":current_customer}
 
 def valid_phone(value):
     return bool(re.fullmatch(r"[+0-9۰-۹٠-٩() -]{8,20}", value or ""))
 
 def admin_ok(): return session.get("admin") is True
+def current_customer():
+    cid=session.get("customer_id")
+    return Customer.query.get(cid) if cid else None
+def customer_ok(): return current_customer() is not None
 
 def make_tracking_code():
     # Longer unpredictable codes reduce collision and guessing risk.
@@ -151,7 +166,7 @@ def checkout():
         else:
             details=" | ".join(f"{p.title} × {q}" for p,q in lines)
             if note: details += " | توضیحات: "+note[:500]
-            order=Order(customer=name,phone=phone_num,details=details,status="ثبت سفارش",tracking_code=make_tracking_code(),payment_method=method,payment_status="در انتظار هماهنگی" if method=="coordination" else "در انتظار تأیید کارت‌به‌کارت",total=total)
+            order=Order(customer=name,phone=phone_num,details=details,status="ثبت سفارش",tracking_code=make_tracking_code(),payment_method=method,payment_status="در انتظار هماهنگی" if method=="coordination" else "در انتظار تأیید کارت‌به‌کارت",total=total,customer_id=session.get("customer_id"))
             for p,q in lines: p.stock-=q
             db.session.add(order); db.session.commit(); session["cart"]={}
             return render_template("order_success.html",order=order,card_name=os.environ.get("CARD_HOLDER_NAME",""),card_number=os.environ.get("CARD_NUMBER",""))
@@ -164,7 +179,7 @@ def repairs():
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip()
         model=request.form.get("model","").strip(); issue=request.form.get("issue","").strip()
         if name and valid_phone(ph) and model and issue:
-            submitted=Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000],tracking_code=make_tracking_code())
+            submitted=Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000],tracking_code=make_tracking_code(),customer_id=session.get("customer_id"))
             db.session.add(submitted); db.session.commit()
         else:
             flash("اطلاعات واردشده کامل یا معتبر نیست.")
@@ -176,10 +191,54 @@ def order():
     if request.method=="POST":
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip(); details=request.form.get("details","").strip()
         if name and valid_phone(ph) and details:
-            obj=Order(customer=name,phone=ph,details=details[:2000],tracking_code=make_tracking_code(),payment_method="coordination",payment_status="در انتظار هماهنگی")
+            obj=Order(customer=name,phone=ph,details=details[:2000],tracking_code=make_tracking_code(),payment_method="coordination",payment_status="در انتظار هماهنگی",customer_id=session.get("customer_id"))
             db.session.add(obj); db.session.commit(); return render_template("order_success.html",order=obj,card_name="",card_number="")
         flash("نام، شماره تماس معتبر و شرح سفارش را وارد کنید.")
     return render_template("order.html")
+
+@app.route("/register",methods=["GET","POST"])
+def register():
+    if customer_ok(): return redirect(url_for("account"))
+    if request.method=="POST":
+        username=request.form.get("username","").strip().lower()
+        password=request.form.get("password","")
+        name=request.form.get("name","").strip()
+        phone=request.form.get("phone","").strip()
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}",username): flash("نام کاربری باید ۳ تا ۸۰ کاراکتر و فقط شامل حروف انگلیسی، عدد یا ._- باشد.")
+        elif len(password)<8 or not re.search(r"[A-Za-z]",password) or not re.search(r"[0-9]",password): flash("رمز باید حداقل ۸ کاراکتر و شامل حرف انگلیسی و عدد باشد.")
+        elif not name or not valid_phone(phone): flash("نام و شماره تماس معتبر وارد کنید.")
+        elif Customer.query.filter_by(username=username).first(): flash("این نام کاربری قبلاً ثبت شده است.")
+        else:
+            c=Customer(username=username,password_hash=generate_password_hash(password),name=name[:120],phone=phone)
+            db.session.add(c); db.session.commit(); session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
+            flash("حساب شما با موفقیت ایجاد شد."); return redirect(url_for("account"))
+    return render_template("register.html")
+
+@app.route("/login",methods=["GET","POST"])
+def login():
+    if customer_ok(): return redirect(url_for("account"))
+    if request.method=="POST":
+        username=request.form.get("username","").strip().lower(); password=request.form.get("password","")
+        ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+        c=Customer.query.filter_by(username=username).first()
+        if tracking_rate_limited("login:"+ip): flash("تلاش‌های ورود بیش از حد است؛ چند دقیقه دیگر دوباره تلاش کنید.")
+        elif c and check_password_hash(c.password_hash,password):
+            session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
+            return redirect(url_for("account"))
+        flash("نام کاربری یا رمز عبور اشتباه است.")
+    return render_template("login.html")
+
+@app.route("/logout",methods=["POST"])
+def logout():
+    session.clear(); return redirect(url_for("index"))
+
+@app.route("/account")
+def account():
+    c=current_customer()
+    if not c: return redirect(url_for("login"))
+    orders=Order.query.filter_by(customer_id=c.id).order_by(Order.created.desc()).all()
+    repairs=Repair.query.filter_by(customer_id=c.id).order_by(Repair.created.desc()).all()
+    return render_template("account.html",customer=c,orders=orders,repairs=repairs)
 
 @app.route("/portal",methods=["GET","POST"])
 @app.route("/track",methods=["GET","POST"])
@@ -188,11 +247,9 @@ def track():
     if request.method=="POST":
         ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
         ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
-        if tracking_rate_limited("track:"+ip):
-            flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر دوباره تلاش کنید.")
+        if tracking_rate_limited("track:"+ip): flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر دوباره تلاش کنید.")
         elif valid_phone(ph) and code:
-            query=Order.query.filter_by(phone=ph,tracking_code=code)
-            orders=query.order_by(Order.created.desc()).all()
+            orders=Order.query.filter_by(phone=ph,tracking_code=code).order_by(Order.created.desc()).all()
             repairs=Repair.query.filter_by(phone=ph,tracking_code=code).order_by(Repair.created.desc()).all()
     return render_template("track.html",repairs=repairs,orders=orders)
 
@@ -230,7 +287,16 @@ def admin_product():
         if ext not in signatures or not signatures.get(ext):
             flash("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WebP نیست."); return redirect(url_for("admin"))
         image_name=uuid.uuid4().hex+ext; f.save(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
-    db.session.add(Product(title=title[:160],price=price,stock=stock,description=request.form.get("description","")[:5000],image=image_name)); db.session.commit()
+    try:
+        db.session.add(Product(title=title[:160],price=price,stock=stock,description=request.form.get("description","")[:5000],image=image_name)); db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if image_name:
+            try: os.remove(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
+            except OSError: pass
+        app.logger.exception("Product creation failed")
+        flash("ثبت محصول انجام نشد. خطا ثبت شد؛ تنظیمات دیتابیس و فضای ذخیره‌سازی را بررسی کنید.")
+        return redirect(url_for("admin"))
     flash("محصول اضافه شد."); return redirect(url_for("admin"))
 
 @app.route("/admin/product/delete/<int:pid>",methods=["POST"])
@@ -304,8 +370,9 @@ with app.app_context():
     from sqlalchemy import inspect, text
     rcols={c["name"] for c in inspect(db.engine).get_columns("repair")}
     if "tracking_code" not in rcols: db.session.execute(text("ALTER TABLE repair ADD COLUMN tracking_code VARCHAR(24)"))
+    if "customer_id" not in rcols: db.session.execute(text("ALTER TABLE repair ADD COLUMN customer_id INTEGER"))
     cols={c["name"] for c in inspect(db.engine).get_columns("order")}
-    additions={"tracking_code":"VARCHAR(24)","payment_method":"VARCHAR(30) DEFAULT 'coordination'","payment_status":"VARCHAR(40) DEFAULT 'در انتظار پرداخت'","total":"INTEGER DEFAULT 0"}
+    additions={"tracking_code":"VARCHAR(24)","payment_method":"VARCHAR(30) DEFAULT 'coordination'","payment_status":"VARCHAR(40) DEFAULT 'در انتظار پرداخت'","total":"INTEGER DEFAULT 0","customer_id":"INTEGER"}
     for name, definition in additions.items():
         if name not in cols: db.session.execute(text(f'ALTER TABLE "order" ADD COLUMN {name} {definition}'))
     db.session.commit()
