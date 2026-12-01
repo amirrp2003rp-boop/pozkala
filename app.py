@@ -159,14 +159,16 @@ def checkout():
 
 @app.route("/repairs",methods=["GET","POST"])
 def repairs():
+    submitted=None
     if request.method=="POST":
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip()
         model=request.form.get("model","").strip(); issue=request.form.get("issue","").strip()
         if name and valid_phone(ph) and model and issue:
-            db.session.add(Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000],tracking_code=make_tracking_code())); db.session.commit()
-            flash("درخواست تعمیر ثبت شد. برای پیگیری از شماره تماس ثبت‌شده استفاده کنید."); return redirect(url_for("repairs"))
-        flash("اطلاعات واردشده کامل یا معتبر نیست.")
-    return render_template("repairs.html")
+            submitted=Repair(name=name[:120],phone=ph,model=model[:120],issue=issue[:2000],tracking_code=make_tracking_code())
+            db.session.add(submitted); db.session.commit()
+        else:
+            flash("اطلاعات واردشده کامل یا معتبر نیست.")
+    return render_template("repairs.html",submitted=submitted)
 
 @app.route("/order",methods=["GET","POST"])
 def order():
@@ -179,6 +181,7 @@ def order():
         flash("نام، شماره تماس معتبر و شرح سفارش را وارد کنید.")
     return render_template("order.html")
 
+@app.route("/portal",methods=["GET","POST"])
 @app.route("/track",methods=["GET","POST"])
 def track():
     repairs=[]; orders=[]
