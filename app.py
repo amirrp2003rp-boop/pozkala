@@ -288,29 +288,74 @@ def admin_logout():
 @app.route("/admin/product",methods=["POST"])
 def admin_product():
     if not admin_ok(): abort(403)
-    title=request.form.get("title","").strip()
-    try: price=int(request.form.get("price",0)); stock=int(request.form.get("stock",0))
-    except ValueError: flash("قیمت و موجودی باید عدد باشند."); return redirect(url_for("admin"))
-    if not title or price<0 or stock<0: flash("نام، قیمت یا موجودی نامعتبر است."); return redirect(url_for("admin"))
-    image_name=""; f=request.files.get("image")
-    if f and f.filename:
-        ext=os.path.splitext(secure_filename(f.filename))[1].lower()
-        data=f.read(16); f.seek(0)
-        signatures={".jpg":data.startswith(bytes.fromhex("ffd8ff")),".jpeg":data.startswith(bytes.fromhex("ffd8ff")),".png":data.startswith(bytes.fromhex("89504e470d0a1a0a")),".webp":data.startswith(b"RIFF") and data[8:12]==b"WEBP"}
-        if ext not in signatures or not signatures.get(ext):
-            flash("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WebP نیست."); return redirect(url_for("admin"))
-        image_name=uuid.uuid4().hex+ext; f.save(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
+
+    title = request.form.get("title", "").strip()
+    description = request.form.get("description", "").strip()
+
     try:
-        db.session.add(Product(title=title[:160],price=price,stock=stock,description=request.form.get("description","")[:5000],image=image_name)); db.session.commit()
+        price = int(request.form.get("price", 0))
+        stock = int(request.form.get("stock", 0))
+    except (TypeError, ValueError):
+        flash("قیمت و موجودی باید عدد صحیح باشند.")
+        return redirect(url_for("admin"))
+
+    if not title or price < 0 or stock < 0:
+        flash("نام، قیمت یا موجودی نامعتبر است.")
+        return redirect(url_for("admin"))
+
+    image_name = ""
+    saved_image_path = None
+    try:
+        upload = request.files.get("image")
+        if upload and upload.filename:
+            original_name = secure_filename(upload.filename)
+            ext = os.path.splitext(original_name)[1].lower()
+            header = upload.stream.read(12)
+            upload.stream.seek(0)
+
+            signatures = {
+                ".jpg": header.startswith(bytes.fromhex("ffd8ff")),
+                ".jpeg": header.startswith(bytes.fromhex("ffd8ff")),
+                ".png": header.startswith(bytes.fromhex("89504e470d0a1a0a")),
+                ".webp": header.startswith(b"RIFF") and header[8:12] == b"WEBP",
+            }
+            if ext not in signatures or not signatures[ext]:
+                flash("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WebP نیست.")
+                return redirect(url_for("admin"))
+
+            upload_folder = app.config.get("UPLOAD_FOLDER")
+            if not upload_folder:
+                raise RuntimeError("UPLOAD_FOLDER is not configured")
+            os.makedirs(upload_folder, exist_ok=True)
+
+            image_name = uuid.uuid4().hex + ext
+            saved_image_path = os.path.join(upload_folder, image_name)
+            upload.save(saved_image_path)
+
+        product = Product(
+            title=title[:160],
+            price=price,
+            stock=stock,
+            description=description[:5000],
+            image=image_name
+        )
+        db.session.add(product)
+        db.session.commit()
+
     except Exception:
         db.session.rollback()
-        if image_name:
-            try: os.remove(os.path.join(app.config["UPLOAD_FOLDER"],image_name))
-            except OSError: pass
+        if saved_image_path:
+            try:
+                if os.path.isfile(saved_image_path):
+                    os.remove(saved_image_path)
+            except OSError:
+                app.logger.exception("Could not remove orphaned product image")
         app.logger.exception("Product creation failed")
-        flash("ثبت محصول انجام نشد. خطا ثبت شد؛ تنظیمات دیتابیس و فضای ذخیره‌سازی را بررسی کنید.")
+        flash("ثبت محصول انجام نشد. لطفاً تنظیمات دیتابیس و فضای ذخیره‌سازی تصاویر را بررسی کنید.")
         return redirect(url_for("admin"))
-    flash("محصول اضافه شد."); return redirect(url_for("admin"))
+
+    flash("محصول با موفقیت اضافه شد.")
+    return redirect(url_for("admin"))
 
 @app.route("/admin/product/delete/<int:pid>",methods=["POST"])
 def delete_product(pid):
