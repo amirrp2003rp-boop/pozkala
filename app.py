@@ -113,21 +113,22 @@ def tracking_rate_limited(ip):
 def read_product_image(upload):
     if not upload or not upload.filename:
         return None, None
-    filename = secure_filename(upload.filename)
-    ext = os.path.splitext(filename)[1].lower()
-    raw = upload.read(8 * 1024 * 1024 + 1)
-    if len(raw) > 8 * 1024 * 1024:
-        raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
-    if ext in (".jpg", ".jpeg") and raw.startswith(bytes.fromhex("ffd8ff")):
-        mime = "image/jpeg"
-    elif ext == ".png" and raw.startswith(bytes.fromhex("89504e470d0a1a0a")):
-        mime = "image/png"
-    elif ext == ".webp" and len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
-        mime = "image/webp"
-    else:
-        raise ValueError("تصویر باید فایل معتبر JPG، PNG یا WEBP باشد.")
+    raw = upload.stream.read(8 * 1024 * 1024 + 1)
     if not raw:
         raise ValueError("فایل تصویر خالی است.")
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
+
+    # Validate by file signature so a valid image is not rejected because
+    # its filename extension is missing or misleading.
+    if raw.startswith(bytes.fromhex("ffd8ff")):
+        mime = "image/jpeg"
+    elif raw.startswith(bytes.fromhex("89504e470d0a1a0a")):
+        mime = "image/png"
+    elif len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        raise ValueError("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WEBP نیست.")
     return raw, mime
 
 @app.route("/product-image/<int:pid>")
@@ -345,7 +346,10 @@ def admin_product():
         return redirect(url_for("admin"))
 
     try:
-        image_data, image_mime = read_product_image(request.files.get("image"))
+        uploaded = request.files.get("image")
+        app.logger.info("Product upload received: filename=%r content_length=%r",
+                        getattr(uploaded, "filename", None), request.content_length)
+        image_data, image_mime = read_product_image(uploaded)
         product = Product(title=title[:160], price=price, stock=stock,
                           description=description[:5000],
                           image="database-image" if image_data else "")
@@ -354,6 +358,7 @@ def admin_product():
         if image_data:
             db.session.add(ProductImage(product_id=product.id, data=image_data, mime_type=image_mime))
         db.session.commit()
+        app.logger.info("Product created: id=%s image_saved=%s", product.id, bool(image_data))
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc))
@@ -481,9 +486,10 @@ def sitemap():
     return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
 @app.errorhandler(413)
 def upload_too_large(e):
-    flash("حجم فایل ارسالی بیش از حد مجاز است. حداکثر حجم تصویر ۸ مگابایت است.")
+    app.logger.warning("Rejected oversized upload: content_length=%r", request.content_length)
     if admin_ok():
-        return redirect(url_for("admin"))
+        flash("حجم فایل ارسالی بیش از حد مجاز است. حداکثر حجم تصویر ۸ مگابایت است.")
+        return redirect(url_for("admin")), 303
     return render_template("error.html", code=413), 413
 
 @app.errorhandler(400)
