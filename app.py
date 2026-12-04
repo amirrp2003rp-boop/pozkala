@@ -357,6 +357,87 @@ def admin_product():
     flash("محصول با موفقیت اضافه شد.")
     return redirect(url_for("admin"))
 
+
+@app.route("/admin/product/edit/<int:pid>", methods=["GET", "POST"])
+def edit_product(pid):
+    if not admin_ok():
+        abort(403)
+    product = Product.query.get_or_404(pid)
+
+    if request.method == "GET":
+        return render_template("edit_product.html", p=product)
+
+    def normalize_digits(value):
+        return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+
+    title = request.form.get("title", "").strip()
+    description = request.form.get("description", "").strip()
+    try:
+        price = int(normalize_digits(request.form.get("price", "0")).replace(",", "").replace("٬", "").strip())
+        stock = int(normalize_digits(request.form.get("stock", "0")).replace(",", "").replace("٬", "").strip())
+    except (TypeError, ValueError):
+        flash("قیمت و موجودی باید عدد صحیح باشند.")
+        return redirect(url_for("edit_product", pid=pid))
+
+    if not title or price < 0 or stock < 0:
+        flash("نام، قیمت یا موجودی نامعتبر است.")
+        return redirect(url_for("edit_product", pid=pid))
+
+    old_image = product.image or ""
+    new_image = None
+    try:
+        upload = request.files.get("image")
+        if upload and upload.filename:
+            ext = os.path.splitext(secure_filename(upload.filename))[1].lower()
+            header = upload.stream.read(12)
+            upload.stream.seek(0)
+            signatures = {
+                ".jpg": header.startswith(bytes.fromhex("ffd8ff")),
+                ".jpeg": header.startswith(bytes.fromhex("ffd8ff")),
+                ".png": header.startswith(bytes.fromhex("89504e470d0a1a0a")),
+                ".webp": header.startswith(b"RIFF") and header[8:12] == b"WEBP",
+            }
+            if ext not in signatures or not signatures[ext]:
+                flash("تصویر باید فایل معتبر JPG، PNG یا WebP باشد.")
+                return redirect(url_for("edit_product", pid=pid))
+
+            upload_folder = app.config.get("UPLOAD_FOLDER")
+            if not upload_folder:
+                raise RuntimeError("UPLOAD_FOLDER is not configured")
+            os.makedirs(upload_folder, exist_ok=True)
+            new_image = uuid.uuid4().hex + ext
+            upload.save(os.path.join(upload_folder, new_image))
+
+        product.title = title[:160]
+        product.price = price
+        product.stock = stock
+        product.description = description[:5000]
+        if new_image:
+            product.image = new_image
+        db.session.commit()
+
+    except Exception:
+        db.session.rollback()
+        if new_image:
+            try:
+                os.remove(os.path.join(app.config["UPLOAD_FOLDER"], new_image))
+            except OSError:
+                pass
+        app.logger.exception("Product update failed")
+        flash("ویرایش محصول انجام نشد. خطا در گزارش سرور ثبت شد.")
+        return redirect(url_for("edit_product", pid=pid))
+
+    if new_image and old_image and old_image != new_image:
+        try:
+            old_path = os.path.join(app.config["UPLOAD_FOLDER"], os.path.basename(old_image))
+            if os.path.isfile(old_path):
+                os.remove(old_path)
+        except OSError:
+            app.logger.exception("Could not remove replaced product image")
+
+    flash("تغییرات محصول با موفقیت ذخیره شد.")
+    return redirect(url_for("admin"))
+
 @app.route("/admin/product/delete/<int:pid>",methods=["POST"])
 def delete_product(pid):
     if not admin_ok(): abort(403)

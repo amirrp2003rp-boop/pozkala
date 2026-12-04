@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>ویرایش محصول</h1>
+<section class="formbox">
+  <form method="post" action="{{ url_for('edit_product', pid=p.id) }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>نام محصول<input name="title" value="{{ p.title }}" required></label>
+    <label>قیمت (تومان)<input name="price" type="text" inputmode="numeric" value="{{ p.price }}" required></label>
+    <label>موجودی<input name="stock" type="text" inputmode="numeric" value="{{ p.stock }}" required></label>
+    <label>شرح<textarea name="description">{{ p.description or "" }}</textarea></label>
+    {% if p.image %}
+      <p>تصویر فعلی:</p>
+      <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}" alt="تصویر محصول" style="max-width:180px;max-height:140px;object-fit:contain">
+    {% endif %}
+    <label>تصویر جدید (اختیاری؛ اگر انتخاب نکنی تصویر فعلی حفظ می‌شود)<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
+    <button class="btn" type="submit">ذخیره تغییرات</button>
+    <a class="btn secondary" href="{{ url_for('admin') }}">بازگشت</a>
+  </form>
+</section>
+{% endblock %}
