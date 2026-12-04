@@ -1,6 +1,6 @@
-import os, re, secrets, uuid, time
+import os, re, secrets, uuid, time, io
 from datetime import datetime, timedelta
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -13,7 +13,7 @@ app.secret_key = secret or "local-development-only-change-me"
 app.config.update(
     SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///pozkala.db").replace("postgres://", "postgresql://", 1),
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
-    MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=8 * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),
@@ -29,6 +29,14 @@ class Product(db.Model):
     stock=db.Column(db.Integer,nullable=False,default=0)
     description=db.Column(db.Text,default="")
     image=db.Column(db.String(255),default="")
+
+class ProductImage(db.Model):
+    __tablename__ = "product_image"
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="CASCADE"), primary_key=True)
+    data = db.Column(db.LargeBinary, nullable=False)
+    mime_type = db.Column(db.String(40), nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
 class Customer(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     username=db.Column(db.String(80),nullable=False,unique=True,index=True)
@@ -100,6 +108,38 @@ def tracking_rate_limited(ip):
         for k in list(_tracking_attempts)[:1000]: _tracking_attempts.pop(k,None)
     return False
 
+
+
+def read_product_image(upload):
+    if not upload or not upload.filename:
+        return None, None
+    filename = secure_filename(upload.filename)
+    ext = os.path.splitext(filename)[1].lower()
+    raw = upload.read(8 * 1024 * 1024 + 1)
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
+    if ext in (".jpg", ".jpeg") and raw.startswith(bytes.fromhex("ffd8ff")):
+        mime = "image/jpeg"
+    elif ext == ".png" and raw.startswith(bytes.fromhex("89504e470d0a1a0a")):
+        mime = "image/png"
+    elif ext == ".webp" and len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        raise ValueError("تصویر باید فایل معتبر JPG، PNG یا WEBP باشد.")
+    if not raw:
+        raise ValueError("فایل تصویر خالی است.")
+    return raw, mime
+
+@app.route("/product-image/<int:pid>")
+def product_image(pid):
+    product = Product.query.get_or_404(pid)
+    stored = ProductImage.query.get(pid)
+    if stored:
+        return send_file(io.BytesIO(stored.data), mimetype=stored.mime_type,
+                         download_name=f"product-{pid}", max_age=3600)
+    if product.image and product.image != "database-image":
+        return redirect(url_for("static", filename="uploads/" + os.path.basename(product.image)))
+    abort(404)
 
 @app.route("/")
 def index():
@@ -288,152 +328,92 @@ def admin_logout():
 @app.route("/admin/product",methods=["POST"])
 def admin_product():
     if not admin_ok(): abort(403)
-
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "").strip()
 
+    def digits(value):
+        return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).replace(",", "").replace("٬", "").strip()
+
     try:
-        price = int(request.form.get("price", 0))
-        stock = int(request.form.get("stock", 0))
+        price = int(digits(request.form.get("price", "0")))
+        stock = int(digits(request.form.get("stock", "0")))
     except (TypeError, ValueError):
         flash("قیمت و موجودی باید عدد صحیح باشند.")
         return redirect(url_for("admin"))
-
     if not title or price < 0 or stock < 0:
         flash("نام، قیمت یا موجودی نامعتبر است.")
         return redirect(url_for("admin"))
 
-    image_name = ""
-    saved_image_path = None
     try:
-        upload = request.files.get("image")
-        if upload and upload.filename:
-            original_name = secure_filename(upload.filename)
-            ext = os.path.splitext(original_name)[1].lower()
-            header = upload.stream.read(12)
-            upload.stream.seek(0)
-
-            signatures = {
-                ".jpg": header.startswith(bytes.fromhex("ffd8ff")),
-                ".jpeg": header.startswith(bytes.fromhex("ffd8ff")),
-                ".png": header.startswith(bytes.fromhex("89504e470d0a1a0a")),
-                ".webp": header.startswith(b"RIFF") and header[8:12] == b"WEBP",
-            }
-            if ext not in signatures or not signatures[ext]:
-                flash("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WebP نیست.")
-                return redirect(url_for("admin"))
-
-            upload_folder = app.config.get("UPLOAD_FOLDER")
-            if not upload_folder:
-                raise RuntimeError("UPLOAD_FOLDER is not configured")
-            os.makedirs(upload_folder, exist_ok=True)
-
-            image_name = uuid.uuid4().hex + ext
-            saved_image_path = os.path.join(upload_folder, image_name)
-            upload.save(saved_image_path)
-
-        product = Product(
-            title=title[:160],
-            price=price,
-            stock=stock,
-            description=description[:5000],
-            image=image_name
-        )
+        image_data, image_mime = read_product_image(request.files.get("image"))
+        product = Product(title=title[:160], price=price, stock=stock,
+                          description=description[:5000],
+                          image="database-image" if image_data else "")
         db.session.add(product)
+        db.session.flush()
+        if image_data:
+            db.session.add(ProductImage(product_id=product.id, data=image_data, mime_type=image_mime))
         db.session.commit()
-
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc))
+        return redirect(url_for("admin"))
     except Exception:
         db.session.rollback()
-        if saved_image_path:
-            try:
-                if os.path.isfile(saved_image_path):
-                    os.remove(saved_image_path)
-            except OSError:
-                app.logger.exception("Could not remove orphaned product image")
-        app.logger.exception("Product creation failed")
-        flash("ثبت محصول انجام نشد. لطفاً تنظیمات دیتابیس و فضای ذخیره‌سازی تصاویر را بررسی کنید.")
+        app.logger.exception("Product creation or image storage failed")
+        flash("ثبت محصول انجام نشد. خطای ذخیره‌سازی در گزارش سرور ثبت شد.")
         return redirect(url_for("admin"))
 
     flash("محصول با موفقیت اضافه شد.")
     return redirect(url_for("admin"))
-
 
 @app.route("/admin/product/edit/<int:pid>", methods=["GET", "POST"])
 def edit_product(pid):
     if not admin_ok():
         abort(403)
     product = Product.query.get_or_404(pid)
-
     if request.method == "GET":
         return render_template("edit_product.html", p=product)
 
-    def normalize_digits(value):
-        return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "").strip()
+    def digits(value):
+        return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).replace(",", "").replace("٬", "").strip()
     try:
-        price = int(normalize_digits(request.form.get("price", "0")).replace(",", "").replace("٬", "").strip())
-        stock = int(normalize_digits(request.form.get("stock", "0")).replace(",", "").replace("٬", "").strip())
+        price = int(digits(request.form.get("price", "0")))
+        stock = int(digits(request.form.get("stock", "0")))
     except (TypeError, ValueError):
         flash("قیمت و موجودی باید عدد صحیح باشند.")
         return redirect(url_for("edit_product", pid=pid))
-
     if not title or price < 0 or stock < 0:
         flash("نام، قیمت یا موجودی نامعتبر است.")
         return redirect(url_for("edit_product", pid=pid))
 
-    old_image = product.image or ""
-    new_image = None
     try:
-        upload = request.files.get("image")
-        if upload and upload.filename:
-            ext = os.path.splitext(secure_filename(upload.filename))[1].lower()
-            header = upload.stream.read(12)
-            upload.stream.seek(0)
-            signatures = {
-                ".jpg": header.startswith(bytes.fromhex("ffd8ff")),
-                ".jpeg": header.startswith(bytes.fromhex("ffd8ff")),
-                ".png": header.startswith(bytes.fromhex("89504e470d0a1a0a")),
-                ".webp": header.startswith(b"RIFF") and header[8:12] == b"WEBP",
-            }
-            if ext not in signatures or not signatures[ext]:
-                flash("تصویر باید فایل معتبر JPG، PNG یا WebP باشد.")
-                return redirect(url_for("edit_product", pid=pid))
-
-            upload_folder = app.config.get("UPLOAD_FOLDER")
-            if not upload_folder:
-                raise RuntimeError("UPLOAD_FOLDER is not configured")
-            os.makedirs(upload_folder, exist_ok=True)
-            new_image = uuid.uuid4().hex + ext
-            upload.save(os.path.join(upload_folder, new_image))
-
+        image_data, image_mime = read_product_image(request.files.get("image"))
         product.title = title[:160]
         product.price = price
         product.stock = stock
         product.description = description[:5000]
-        if new_image:
-            product.image = new_image
+        if image_data:
+            stored = ProductImage.query.get(pid)
+            if stored:
+                stored.data = image_data
+                stored.mime_type = image_mime
+                stored.updated_at = datetime.utcnow()
+            else:
+                db.session.add(ProductImage(product_id=pid, data=image_data, mime_type=image_mime))
+            product.image = "database-image"
         db.session.commit()
-
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc))
+        return redirect(url_for("edit_product", pid=pid))
     except Exception:
         db.session.rollback()
-        if new_image:
-            try:
-                os.remove(os.path.join(app.config["UPLOAD_FOLDER"], new_image))
-            except OSError:
-                pass
-        app.logger.exception("Product update failed")
-        flash("ویرایش محصول انجام نشد. خطا در گزارش سرور ثبت شد.")
+        app.logger.exception("Product update or image storage failed")
+        flash("ویرایش محصول انجام نشد. خطای ذخیره‌سازی در گزارش سرور ثبت شد.")
         return redirect(url_for("edit_product", pid=pid))
-
-    if new_image and old_image and old_image != new_image:
-        try:
-            old_path = os.path.join(app.config["UPLOAD_FOLDER"], os.path.basename(old_image))
-            if os.path.isfile(old_path):
-                os.remove(old_path)
-        except OSError:
-            app.logger.exception("Could not remove replaced product image")
 
     flash("تغییرات محصول با موفقیت ذخیره شد.")
     return redirect(url_for("admin"))
@@ -441,7 +421,12 @@ def edit_product(pid):
 @app.route("/admin/product/delete/<int:pid>",methods=["POST"])
 def delete_product(pid):
     if not admin_ok(): abort(403)
-    p=Product.query.get_or_404(pid); db.session.delete(p); db.session.commit(); flash("محصول حذف شد."); return redirect(url_for("admin"))
+    p=Product.query.get_or_404(pid)
+    ProductImage.query.filter_by(product_id=pid).delete()
+    db.session.delete(p)
+    db.session.commit()
+    flash("محصول حذف شد.")
+    return redirect(url_for("admin"))
 
 @app.route("/admin/status/<kind>/<int:rid>",methods=["POST"])
 def status(kind,rid):
@@ -494,6 +479,13 @@ def sitemap():
     urls=[url_for("index",_external=True),url_for("buy_pos",_external=True),url_for("mobile_pos",_external=True),url_for("compare",_external=True),url_for("guide",_external=True),url_for("repairs",_external=True),url_for("about",_external=True),url_for("contact",_external=True)]
     urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.all()]
     return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
+@app.errorhandler(413)
+def upload_too_large(e):
+    flash("حجم فایل ارسالی بیش از حد مجاز است. حداکثر حجم تصویر ۸ مگابایت است.")
+    if admin_ok():
+        return redirect(url_for("admin"))
+    return render_template("error.html", code=413), 413
+
 @app.errorhandler(400)
 def bad_request(e): return render_template("error.html",code=400),400
 @app.errorhandler(403)

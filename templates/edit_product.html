@@ -10,7 +10,7 @@
     <label>شرح<textarea name="description">{{ p.description or "" }}</textarea></label>
     {% if p.image %}
       <p>تصویر فعلی:</p>
-      <img src="{{ url_for('static', filename='uploads/' ~ p.image) }}" alt="تصویر محصول" style="max-width:180px;max-height:140px;object-fit:contain">
+      <img src="{{ url_for('product_image', pid=p.id) }}" alt="تصویر محصول" style="max-width:180px;max-height:140px;object-fit:contain">
     {% endif %}
     <label>تصویر جدید (اختیاری؛ اگر انتخاب نکنی تصویر فعلی حفظ می‌شود)<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
     <button class="btn" type="submit">ذخیره تغییرات</button>
