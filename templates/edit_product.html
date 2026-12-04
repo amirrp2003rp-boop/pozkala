@@ -8,9 +8,11 @@
     <label>قیمت (تومان)<input name="price" type="text" inputmode="numeric" value="{{ p.price }}" required></label>
     <label>موجودی<input name="stock" type="text" inputmode="numeric" value="{{ p.stock }}" required></label>
     <label>شرح<textarea name="description">{{ p.description or "" }}</textarea></label>
+    <p>پیش‌نمایش تصویر محصول:</p>
     {% if p.image %}
-      <p>تصویر فعلی:</p>
-      <img src="{{ url_for('product_image', pid=p.id) }}" alt="تصویر محصول" style="max-width:180px;max-height:140px;object-fit:contain">
+      <img class="edit-product-preview" src="{{ url_for('product_image', pid=p.id) }}" alt="تصویر فعلی محصول">
+    {% else %}
+      <div class="edit-product-preview-placeholder"><div class="pos-placeholder"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div></div>
     {% endif %}
     <label>تصویر جدید (اختیاری؛ اگر انتخاب نکنی تصویر فعلی حفظ می‌شود)<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
     <button class="btn" type="submit">ذخیره تغییرات</button>

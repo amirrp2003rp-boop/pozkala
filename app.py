@@ -13,7 +13,7 @@ app.secret_key = secret or "local-development-only-change-me"
 app.config.update(
     SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///pozkala.db").replace("postgres://", "postgresql://", 1),
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
-    MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=10 * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),
@@ -113,14 +113,16 @@ def tracking_rate_limited(ip):
 def read_product_image(upload):
     if not upload or not upload.filename:
         return None, None
-    raw = upload.stream.read(8 * 1024 * 1024 + 1)
+    try:
+        raw = upload.stream.read(8 * 1024 * 1024 + 1)
+    except Exception as exc:
+        app.logger.exception("Could not read uploaded product image")
+        raise ValueError("خواندن فایل تصویر ناموفق بود؛ لطفاً دوباره انتخابش کنید.") from exc
     if not raw:
         raise ValueError("فایل تصویر خالی است.")
     if len(raw) > 8 * 1024 * 1024:
         raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
 
-    # Validate by file signature so a valid image is not rejected because
-    # its filename extension is missing or misleading.
     if raw.startswith(bytes.fromhex("ffd8ff")):
         mime = "image/jpeg"
     elif raw.startswith(bytes.fromhex("89504e470d0a1a0a")):
@@ -128,7 +130,7 @@ def read_product_image(upload):
     elif len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
         mime = "image/webp"
     else:
-        raise ValueError("فایل انتخاب‌شده تصویر معتبر JPG، PNG یا WEBP نیست.")
+        raise ValueError("فایل تصویر معتبر نیست؛ JPG، PNG یا WEBP انتخاب کنید.")
     return raw, mime
 
 @app.route("/product-image/<int:pid>")
@@ -326,9 +328,11 @@ def admin():
 def admin_logout():
     session.clear(); return redirect(url_for("index"))
 
-@app.route("/admin/product",methods=["POST"])
+@app.route("/admin/product", methods=["POST"])
 def admin_product():
-    if not admin_ok(): abort(403)
+    if not admin_ok():
+        abort(403)
+
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "").strip()
 
@@ -341,32 +345,40 @@ def admin_product():
     except (TypeError, ValueError):
         flash("قیمت و موجودی باید عدد صحیح باشند.")
         return redirect(url_for("admin"))
+
     if not title or price < 0 or stock < 0:
         flash("نام، قیمت یا موجودی نامعتبر است.")
         return redirect(url_for("admin"))
 
     try:
         uploaded = request.files.get("image")
-        app.logger.info("Product upload received: filename=%r content_length=%r",
-                        getattr(uploaded, "filename", None), request.content_length)
+        app.logger.info("Product create: upload=%s bytes=%s",
+                        bool(uploaded and uploaded.filename), request.content_length)
         image_data, image_mime = read_product_image(uploaded)
-        product = Product(title=title[:160], price=price, stock=stock,
-                          description=description[:5000],
-                          image="database-image" if image_data else "")
+
+        product = Product(
+            title=title[:160], price=price, stock=stock,
+            description=description[:5000],
+            image="database-image" if image_data else ""
+        )
         db.session.add(product)
         db.session.flush()
+
         if image_data:
-            db.session.add(ProductImage(product_id=product.id, data=image_data, mime_type=image_mime))
+            db.session.add(ProductImage(
+                product_id=product.id, data=image_data, mime_type=image_mime
+            ))
+
         db.session.commit()
-        app.logger.info("Product created: id=%s image_saved=%s", product.id, bool(image_data))
+        app.logger.info("Product saved id=%s image=%s", product.id, bool(image_data))
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc))
         return redirect(url_for("admin"))
     except Exception:
         db.session.rollback()
-        app.logger.exception("Product creation or image storage failed")
-        flash("ثبت محصول انجام نشد. خطای ذخیره‌سازی در گزارش سرور ثبت شد.")
+        app.logger.exception("Product creation failed during upload or database commit")
+        flash("ثبت محصول انجام نشد. خطای سرور ثبت شده است؛ لطفاً گزارش Logs را بررسی کنید.")
         return redirect(url_for("admin"))
 
     flash("محصول با موفقیت اضافه شد.")
