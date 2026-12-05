@@ -118,6 +118,11 @@ def request_diagnostics_and_csrf():
 
 @app.after_request
 def security_headers(response):
+    # Correlate browser upload attempts with the exact Flask response in Render Logs.
+    if request.method == "POST":
+        app.logger.info("POST completed path=%s status=%s response_bytes=%s",
+                        request.path, response.status_code,
+                        response.calculate_content_length())
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -165,6 +170,8 @@ def read_product_image(upload):
 
     max_bytes = 8 * 1024 * 1024
     try:
+        # Read only one byte beyond the limit; never trust the browser's filename
+        # or Content-Length as proof of the actual file size.
         raw = upload.stream.read(max_bytes + 1)
     except Exception as exc:
         app.logger.exception("Product image stream read failed")
@@ -183,23 +190,29 @@ def read_product_image(upload):
             width, height = probe.size
             if width < 1 or height < 1 or width * height > app.config["MAX_IMAGE_PIXELS"]:
                 raise ValueError("ابعاد تصویر بیش از حد مجاز است.")
+            # Animated images are intentionally flattened to their first frame.
             probe.verify()
 
         source.seek(0)
         with Image.open(source) as original:
+            if getattr(original, "is_animated", False):
+                original.seek(0)
             image = ImageOps.exif_transpose(original)
-            image.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
             has_alpha = (
                 image.mode in ("RGBA", "LA")
                 or (image.mode == "P" and "transparency" in image.info)
             )
             image = image.convert("RGBA" if has_alpha else "RGB")
             output = io.BytesIO()
-            image.save(output, format="WEBP", quality=82, method=4)
+            image.save(output, format="WEBP", quality=80, method=4)
             normalized = output.getvalue()
 
         if not normalized:
             raise ValueError("پردازش تصویر ناموفق بود.")
+        # Keep database payloads bounded even after image conversion.
+        if len(normalized) > max_bytes:
+            raise ValueError("حجم تصویر پردازش‌شده بیش از حد مجاز است؛ تصویر کوچک‌تری انتخاب کنید.")
         app.logger.info(
             "Product image validated: input_bytes=%s output_bytes=%s",
             len(raw), len(normalized)
@@ -446,8 +459,9 @@ def admin_product():
 
     try:
         uploaded = request.files.get("image")
-        app.logger.info("Product create: upload=%s bytes=%s",
-                        bool(uploaded and uploaded.filename), request.content_length)
+        app.logger.info("Product create: upload=%s bytes=%s filename_present=%s",
+                        bool(uploaded and uploaded.filename), request.content_length,
+                        bool(uploaded and uploaded.filename))
         image_data, image_mime = read_product_image(uploaded)
 
         product = Product(
