@@ -39,6 +39,8 @@ app.config.update(
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
     MAX_CONTENT_LENGTH=10 * 1024 * 1024,
+    MAX_FORM_MEMORY_SIZE=2 * 1024 * 1024,
+    MAX_FORM_PARTS=30,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=env_bool("RENDER"),
@@ -97,11 +99,21 @@ class Order(db.Model):
     customer_id=db.Column(db.Integer,db.ForeignKey("customer.id"),nullable=True,index=True)
 
 @app.before_request
-def csrf_protect():
+def request_diagnostics_and_csrf():
+    # Log the request before touching request.form: multipart parsing can fail
+    # before the view function is entered, so this is essential for diagnosis.
     if request.method == "POST":
-        sent=request.form.get("csrf_token", "")
-        saved=session.get("csrf_token", "")
+        app.logger.info(
+            "Incoming POST path=%s content_type=%s content_length=%s",
+            request.path, request.mimetype, request.content_length
+        )
+        sent = request.form.get("csrf_token", "")
+        saved = session.get("csrf_token", "")
         if not saved or not secrets.compare_digest(sent, saved):
+            app.logger.warning(
+                "CSRF rejected POST path=%s token_present=%s session_token_present=%s",
+                request.path, bool(sent), bool(saved)
+            )
             abort(400, description="درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.")
 
 @app.after_request
@@ -147,46 +159,59 @@ def tracking_rate_limited(ip):
 
 
 def read_product_image(upload):
-    """Validate and normalize uploaded images before storing them."""
+    """Validate an uploaded image and normalize it to a compact WebP payload."""
     if not upload or not upload.filename:
         return None, None
+
+    max_bytes = 8 * 1024 * 1024
     try:
-        raw = upload.stream.read(8 * 1024 * 1024 + 1)
+        raw = upload.stream.read(max_bytes + 1)
     except Exception as exc:
-        app.logger.exception("Could not read uploaded product image")
+        app.logger.exception("Product image stream read failed")
         raise ValueError("خواندن فایل تصویر ناموفق بود؛ لطفاً دوباره انتخابش کنید.") from exc
+
     if not raw:
         raise ValueError("فایل تصویر خالی است.")
-    if len(raw) > 8 * 1024 * 1024:
+    if len(raw) > max_bytes:
         raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
+
     try:
         source = io.BytesIO(raw)
-        with Image.open(source) as check:
-            if check.format not in ("JPEG", "PNG", "WEBP"):
+        with Image.open(source) as probe:
+            if probe.format not in ("JPEG", "PNG", "WEBP"):
                 raise ValueError("فرمت تصویر معتبر نیست؛ JPG، PNG یا WEBP انتخاب کنید.")
-            check.verify()
+            width, height = probe.size
+            if width < 1 or height < 1 or width * height > app.config["MAX_IMAGE_PIXELS"]:
+                raise ValueError("ابعاد تصویر بیش از حد مجاز است.")
+            probe.verify()
+
         source.seek(0)
         with Image.open(source) as original:
-            if original.width * original.height > app.config["MAX_IMAGE_PIXELS"]:
-                raise ValueError("ابعاد تصویر بیش از حد مجاز است.")
             image = ImageOps.exif_transpose(original)
             image.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
-            if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
-                image = image.convert("RGBA")
-            else:
-                image = image.convert("RGB")
+            has_alpha = (
+                image.mode in ("RGBA", "LA")
+                or (image.mode == "P" and "transparency" in image.info)
+            )
+            image = image.convert("RGBA" if has_alpha else "RGB")
             output = io.BytesIO()
-            image.save(output, format="WEBP", quality=84, method=6)
+            image.save(output, format="WEBP", quality=82, method=4)
             normalized = output.getvalue()
-            if not normalized:
-                raise ValueError("پردازش تصویر ناموفق بود.")
-            return normalized, "image/webp"
+
+        if not normalized:
+            raise ValueError("پردازش تصویر ناموفق بود.")
+        app.logger.info(
+            "Product image validated: input_bytes=%s output_bytes=%s",
+            len(raw), len(normalized)
+        )
+        return normalized, "image/webp"
+
     except ValueError:
         raise
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError("فایل تصویر خراب یا غیرقابل‌خواندن است؛ یک تصویر سالم انتخاب کنید.") from exc
     except Exception as exc:
-        app.logger.exception("Image normalization failed")
+        app.logger.exception("Product image normalization failed")
         raise ValueError("پردازش تصویر با خطا روبه‌رو شد؛ لطفاً تصویر دیگری انتخاب کنید.") from exc
 
 @app.route("/product-image/<int:pid>")
@@ -395,6 +420,10 @@ def admin_logout():
 
 @app.route("/admin/product", methods=["POST"])
 def admin_product():
+    app.logger.info(
+        "Admin product endpoint entered: content_type=%s content_length=%s",
+        request.mimetype, request.content_length
+    )
     if not admin_ok():
         abort(403)
 
@@ -563,14 +592,19 @@ def sitemap():
     return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
 @app.errorhandler(413)
 def upload_too_large(e):
-    app.logger.warning("Rejected oversized upload: content_length=%r", request.content_length)
+    app.logger.warning(
+        "Rejected oversized request: path=%s content_length=%r",
+        request.path, request.content_length
+    )
     if admin_ok():
         flash("حجم فایل ارسالی بیش از حد مجاز است. حداکثر حجم تصویر ۸ مگابایت است.")
         return redirect(url_for("admin")), 303
     return render_template("error.html", code=413), 413
 
 @app.errorhandler(400)
-def bad_request(e): return render_template("error.html",code=400),400
+def bad_request(e):
+    app.logger.warning("Bad request: path=%s description=%s", request.path, getattr(e, "description", ""))
+    return render_template("error.html", code=400), 400
 @app.errorhandler(403)
 def forbidden(e): return render_template("error.html",code=403),403
 @app.errorhandler(404)
