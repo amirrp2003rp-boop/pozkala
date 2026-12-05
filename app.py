@@ -38,11 +38,11 @@ app.config.update(
     SQLALCHEMY_DATABASE_URI=database_url,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
-    # Allow normal multipart form parsing while keeping an overall request cap.
-    # The image reader below independently enforces the 8 MiB file limit.
-    MAX_CONTENT_LENGTH=7 * 1024 * 1024,
-    # Keep ordinary form fields small; uploaded files are streamed to a spooled temp file.
-    MAX_FORM_MEMORY_SIZE=512 * 1024,
+    # The request cap must exceed the per-file cap because multipart requests
+    # also contain boundaries and ordinary form fields.
+    MAX_CONTENT_LENGTH=12 * 1024 * 1024,
+    # Bound non-file fields while leaving enough room for Persian descriptions.
+    MAX_FORM_MEMORY_SIZE=1024 * 1024,
     MAX_FORM_PARTS=12,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
@@ -170,7 +170,7 @@ def read_product_image(upload):
     if upload is None or not upload.filename:
         return None, None
 
-    max_bytes = 6 * 1024 * 1024
+    max_bytes = 10 * 1024 * 1024
     try:
         raw = upload.stream.read(max_bytes + 1)
     except Exception as exc:
@@ -180,7 +180,7 @@ def read_product_image(upload):
     if not raw:
         raise ValueError("فایل تصویر خالی است.")
     if len(raw) > max_bytes:
-        raise ValueError("حجم تصویر نباید بیشتر از ۶ مگابایت باشد.")
+        raise ValueError("حجم تصویر نباید بیشتر از ۱۰ مگابایت باشد.")
 
     try:
         source = io.BytesIO(raw)
@@ -621,7 +621,7 @@ def upload_too_large(e):
         request.path, request.content_length
     )
     if admin_ok():
-        flash("حجم فایل ارسالی بیش از حد مجاز است. حداکثر حجم تصویر ۸ مگابایت است.")
+        flash("حجم درخواست ارسالی بیش از حد مجاز است. حداکثر حجم تصویر ۱۰ مگابایت است.")
         return redirect(url_for("admin")), 303
     return render_template("error.html", code=413), 413
 
