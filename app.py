@@ -1,25 +1,53 @@
-import os, re, secrets, uuid, time, io
+import os, re, secrets, time, io
 from datetime import datetime, timedelta
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify
 from flask_sqlalchemy import SQLAlchemy
-from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import text as sql_text
 
 app = Flask(__name__)
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
 secret = os.environ.get("SECRET_KEY")
-if not secret and os.environ.get("RENDER"):
+if not secret and env_bool("RENDER"):
     raise RuntimeError("SECRET_KEY must be configured in production")
 app.secret_key = secret or "local-development-only-change-me"
+
+database_url = (os.environ.get("DATABASE_URL") or "").strip()
+if database_url.startswith("postgres://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgres://"):]
+elif database_url.startswith("postgresql://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
+elif database_url.startswith("postgresql+psycopg2://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgresql+psycopg2://"):]
+
+# Never silently fall back to a fresh temporary SQLite database in production.
+if env_bool("RENDER") and not database_url:
+    raise RuntimeError("DATABASE_URL is missing. Attach the existing persistent PostgreSQL database before deploying.")
+if not database_url:
+    database_url = "sqlite:///" + os.path.join(app.instance_path, "pozkala-dev.db")
+os.makedirs(app.instance_path, exist_ok=True)
+
 app.config.update(
-    SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///pozkala.db").replace("postgres://", "postgresql://", 1),
+    SQLALCHEMY_DATABASE_URI=database_url,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
     MAX_CONTENT_LENGTH=10 * 1024 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),
+    SESSION_COOKIE_SECURE=env_bool("RENDER"),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    MAX_IMAGE_PIXELS=25_000_000,
 )
 app.config["UPLOAD_FOLDER"] = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+Image.MAX_IMAGE_PIXELS = app.config["MAX_IMAGE_PIXELS"]
 db = SQLAlchemy(app)
 
 class Product(db.Model):
@@ -76,6 +104,14 @@ def csrf_protect():
         if not saved or not secrets.compare_digest(sent, saved):
             abort(400, description="درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.")
 
+@app.after_request
+def security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
 @app.context_processor
 def common():
     if "csrf_token" not in session: session["csrf_token"] = secrets.token_urlsafe(32)
@@ -89,7 +125,7 @@ def valid_phone(value):
 def admin_ok(): return session.get("admin") is True
 def current_customer():
     cid=session.get("customer_id")
-    return Customer.query.get(cid) if cid else None
+    return db.session.get(Customer, cid) if cid else None
 def customer_ok(): return current_customer() is not None
 
 def make_tracking_code():
@@ -111,6 +147,7 @@ def tracking_rate_limited(ip):
 
 
 def read_product_image(upload):
+    """Validate and normalize uploaded images before storing them."""
     if not upload or not upload.filename:
         return None, None
     try:
@@ -122,16 +159,35 @@ def read_product_image(upload):
         raise ValueError("فایل تصویر خالی است.")
     if len(raw) > 8 * 1024 * 1024:
         raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
-
-    if raw.startswith(bytes.fromhex("ffd8ff")):
-        mime = "image/jpeg"
-    elif raw.startswith(bytes.fromhex("89504e470d0a1a0a")):
-        mime = "image/png"
-    elif len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
-        mime = "image/webp"
-    else:
-        raise ValueError("فایل تصویر معتبر نیست؛ JPG، PNG یا WEBP انتخاب کنید.")
-    return raw, mime
+    try:
+        source = io.BytesIO(raw)
+        with Image.open(source) as check:
+            if check.format not in ("JPEG", "PNG", "WEBP"):
+                raise ValueError("فرمت تصویر معتبر نیست؛ JPG، PNG یا WEBP انتخاب کنید.")
+            check.verify()
+        source.seek(0)
+        with Image.open(source) as original:
+            if original.width * original.height > app.config["MAX_IMAGE_PIXELS"]:
+                raise ValueError("ابعاد تصویر بیش از حد مجاز است.")
+            image = ImageOps.exif_transpose(original)
+            image.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+            if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+                image = image.convert("RGBA")
+            else:
+                image = image.convert("RGB")
+            output = io.BytesIO()
+            image.save(output, format="WEBP", quality=84, method=6)
+            normalized = output.getvalue()
+            if not normalized:
+                raise ValueError("پردازش تصویر ناموفق بود.")
+            return normalized, "image/webp"
+    except ValueError:
+        raise
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("فایل تصویر خراب یا غیرقابل‌خواندن است؛ یک تصویر سالم انتخاب کنید.") from exc
+    except Exception as exc:
+        app.logger.exception("Image normalization failed")
+        raise ValueError("پردازش تصویر با خطا روبه‌رو شد؛ لطفاً تصویر دیگری انتخاب کنید.") from exc
 
 @app.route("/product-image/<int:pid>")
 def product_image(pid):
@@ -143,6 +199,15 @@ def product_image(pid):
     if product.image and product.image != "database-image":
         return redirect(url_for("static", filename="uploads/" + os.path.basename(product.image)))
     abort(404)
+
+@app.route("/healthz")
+def healthz():
+    try:
+        db.session.execute(sql_text("SELECT 1"))
+        return jsonify(status="ok", database="ok"), 200
+    except Exception:
+        app.logger.exception("Health check database query failed")
+        return jsonify(status="error", database="unavailable"), 503
 
 @app.route("/")
 def index():
@@ -305,8 +370,8 @@ def track():
         ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
         if tracking_rate_limited("track:"+ip): flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر دوباره تلاش کنید.")
         elif valid_phone(ph) and code:
-            orders=Order.query.filter_by(customer_id=c.id,tracking_code=code).order_by(Order.created.desc()).all()
-            repairs=Repair.query.filter_by(customer_id=c.id,tracking_code=code).order_by(Repair.created.desc()).all()
+            orders=Order.query.filter_by(customer_id=c.id,tracking_code=code,phone=ph).order_by(Order.created.desc()).all()
+            repairs=Repair.query.filter_by(customer_id=c.id,tracking_code=code,phone=ph).order_by(Repair.created.desc()).all()
     return render_template("track.html",repairs=repairs,orders=orders)
 
 @app.route("/admin",methods=["GET","POST"])
