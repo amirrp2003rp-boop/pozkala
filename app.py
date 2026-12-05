@@ -40,14 +40,15 @@ app.config.update(
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
     # Allow normal multipart form parsing while keeping an overall request cap.
     # The image reader below independently enforces the 8 MiB file limit.
-    MAX_CONTENT_LENGTH=12 * 1024 * 1024,
-    MAX_FORM_MEMORY_SIZE=8 * 1024 * 1024,
-    MAX_FORM_PARTS=40,
+    MAX_CONTENT_LENGTH=7 * 1024 * 1024,
+    # Keep ordinary form fields small; uploaded files are streamed to a spooled temp file.
+    MAX_FORM_MEMORY_SIZE=512 * 1024,
+    MAX_FORM_PARTS=12,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=env_bool("RENDER"),
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
-    MAX_IMAGE_PIXELS=16_000_000,
+    MAX_IMAGE_PIXELS=6_000_000,
 )
 app.config["UPLOAD_FOLDER"] = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
@@ -122,9 +123,8 @@ def request_diagnostics_and_csrf():
 def security_headers(response):
     # Correlate browser upload attempts with the exact Flask response in Render Logs.
     if request.method == "POST":
-        app.logger.info("POST completed path=%s status=%s response_bytes=%s",
-                        request.path, response.status_code,
-                        response.calculate_content_length())
+        app.logger.info("POST completed path=%s status=%s", request.path, response.status_code)
+        response.headers["Cache-Control"] = "no-store"
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -166,68 +166,70 @@ def tracking_rate_limited(ip):
 
 
 def read_product_image(upload):
-    """Validate an uploaded image and normalize it to a compact WebP payload."""
-    if not upload or not upload.filename:
+    """Validate and normalize a product image with conservative memory limits."""
+    if upload is None or not upload.filename:
         return None, None
 
-    max_bytes = 8 * 1024 * 1024
+    max_bytes = 6 * 1024 * 1024
     try:
-        # Read only one byte beyond the limit; never trust the browser's filename
-        # or Content-Length as proof of the actual file size.
         raw = upload.stream.read(max_bytes + 1)
     except Exception as exc:
         app.logger.exception("Product image stream read failed")
-        raise ValueError("خواندن فایل تصویر ناموفق بود؛ لطفاً دوباره انتخابش کنید.") from exc
+        raise ValueError("خواندن تصویر ناموفق بود؛ دوباره فایل را انتخاب کنید.") from exc
 
     if not raw:
         raise ValueError("فایل تصویر خالی است.")
     if len(raw) > max_bytes:
-        raise ValueError("حجم تصویر نباید بیشتر از ۸ مگابایت باشد.")
+        raise ValueError("حجم تصویر نباید بیشتر از ۶ مگابایت باشد.")
 
     try:
         source = io.BytesIO(raw)
+        # Verify file structure first, then reopen for decoding. Never trust extension/MIME.
         with Image.open(source) as probe:
             if probe.format not in ("JPEG", "PNG", "WEBP"):
-                raise ValueError("فرمت تصویر معتبر نیست؛ JPG، PNG یا WEBP انتخاب کنید.")
+                raise ValueError("فرمت مجاز تصویر JPG، PNG یا WEBP است.")
             width, height = probe.size
             if width < 1 or height < 1 or width * height > app.config["MAX_IMAGE_PIXELS"]:
-                raise ValueError("ابعاد تصویر بیش از حد مجاز است.")
-            # Animated images are intentionally flattened to their first frame.
+                raise ValueError("ابعاد تصویر بیش از حد مجاز است؛ تصویر کوچک‌تری انتخاب کنید.")
             probe.verify()
 
         source.seek(0)
         with Image.open(source) as original:
             if getattr(original, "is_animated", False):
                 original.seek(0)
-            image = ImageOps.exif_transpose(original)
-            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-            has_alpha = (
-                image.mode in ("RGBA", "LA")
-                or (image.mode == "P" and "transparency" in image.info)
-            )
-            image = image.convert("RGBA" if has_alpha else "RGB")
-            output = io.BytesIO()
-            image.save(output, format="WEBP", quality=80, method=4)
-            normalized = output.getvalue()
+            # EXIF orientation is applied before resizing.
+            oriented = ImageOps.exif_transpose(original)
+            try:
+                oriented.thumbnail((1200, 1200), Image.Resampling.BILINEAR)
+                has_alpha = (
+                    oriented.mode in ("RGBA", "LA")
+                    or (oriented.mode == "P" and "transparency" in oriented.info)
+                )
+                converted = oriented.convert("RGBA" if has_alpha else "RGB")
+                try:
+                    output = io.BytesIO()
+                    converted.save(output, format="WEBP", quality=76, method=3)
+                    normalized = output.getvalue()
+                finally:
+                    converted.close()
+            finally:
+                if oriented is not original:
+                    oriented.close()
 
         if not normalized:
             raise ValueError("پردازش تصویر ناموفق بود.")
-        # Keep database payloads bounded even after image conversion.
         if len(normalized) > max_bytes:
-            raise ValueError("حجم تصویر پردازش‌شده بیش از حد مجاز است؛ تصویر کوچک‌تری انتخاب کنید.")
-        app.logger.info(
-            "Product image validated: input_bytes=%s output_bytes=%s",
-            len(raw), len(normalized)
-        )
+            raise ValueError("حجم تصویر نهایی بیش از حد مجاز است.")
+        app.logger.info("Product image normalized: input_bytes=%d output_bytes=%d", len(raw), len(normalized))
         return normalized, "image/webp"
-
     except ValueError:
         raise
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-        raise ValueError("فایل تصویر خراب یا غیرقابل‌خواندن است؛ یک تصویر سالم انتخاب کنید.") from exc
+        app.logger.warning("Invalid product image upload: %s", type(exc).__name__)
+        raise ValueError("فایل تصویر خراب یا غیرقابل‌خواندن است؛ تصویر دیگری انتخاب کنید.") from exc
     except Exception as exc:
-        app.logger.exception("Product image normalization failed")
-        raise ValueError("پردازش تصویر با خطا روبه‌رو شد؛ لطفاً تصویر دیگری انتخاب کنید.") from exc
+        app.logger.exception("Unexpected product image processing failure")
+        raise ValueError("پردازش تصویر ناموفق بود؛ تصویر دیگری انتخاب کنید.") from exc
 
 @app.route("/product-image/<int:pid>")
 def product_image(pid):
@@ -536,7 +538,7 @@ def edit_product(pid):
                 db.session.add(ProductImage(product_id=pid, data=image_data, mime_type=image_mime))
             product.image = "database-image"
         db.session.commit()
-        app.logger.info("Product edit saved id=%s image_updated=%s", pid, bool(image_data))
+        app.logger.info("Product edit transaction committed id=%s image_updated=%s", pid, bool(image_data))
     except ValueError as exc:
         db.session.rollback()
         app.logger.warning("Product edit validation rejected id=%s reason=%s", pid, str(exc))
