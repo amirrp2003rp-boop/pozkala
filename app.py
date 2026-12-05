@@ -38,14 +38,16 @@ app.config.update(
     SQLALCHEMY_DATABASE_URI=database_url,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
-    MAX_CONTENT_LENGTH=10 * 1024 * 1024,
-    MAX_FORM_MEMORY_SIZE=2 * 1024 * 1024,
-    MAX_FORM_PARTS=30,
+    # Allow normal multipart form parsing while keeping an overall request cap.
+    # The image reader below independently enforces the 8 MiB file limit.
+    MAX_CONTENT_LENGTH=12 * 1024 * 1024,
+    MAX_FORM_MEMORY_SIZE=8 * 1024 * 1024,
+    MAX_FORM_PARTS=40,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=env_bool("RENDER"),
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
-    MAX_IMAGE_PIXELS=25_000_000,
+    MAX_IMAGE_PIXELS=16_000_000,
 )
 app.config["UPLOAD_FOLDER"] = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
@@ -500,6 +502,10 @@ def edit_product(pid):
     if request.method == "GET":
         return render_template("edit_product.html", p=product)
 
+    app.logger.info(
+        "Admin product edit POST entered: product_id=%s content_type=%s content_length=%s",
+        pid, request.mimetype, request.content_length
+    )
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "").strip()
     def digits(value):
@@ -530,8 +536,10 @@ def edit_product(pid):
                 db.session.add(ProductImage(product_id=pid, data=image_data, mime_type=image_mime))
             product.image = "database-image"
         db.session.commit()
+        app.logger.info("Product edit saved id=%s image_updated=%s", pid, bool(image_data))
     except ValueError as exc:
         db.session.rollback()
+        app.logger.warning("Product edit validation rejected id=%s reason=%s", pid, str(exc))
         flash(str(exc))
         return redirect(url_for("edit_product", pid=pid))
     except Exception:
