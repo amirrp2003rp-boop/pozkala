@@ -75,3 +75,8 @@ main{max-width:1100px;margin:30px auto;padding:0 18px;min-height:60vh}.hero{disp
 @keyframes pos-hover{0%,100%{transform:translateY(1px) rotate(-1deg)}50%{transform:translateY(-5px) rotate(1deg)}}
 @media(max-width:760px){.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px}.product{padding:12px}.product-visual{height:132px}.detail-visual{min-height:175px}}
 @media(prefers-reduced-motion:reduce){.pos-placeholder{animation:none}}
+
+/* Pozkala brand lockup */
+.site-header .logo{display:flex!important;align-items:center!important;gap:9px!important;color:#fff!important;text-decoration:none!important}
+.site-header .logo img{display:block;width:38px;height:38px;object-fit:contain;flex:0 0 38px}
+.site-header .logo span{color:#8ff0df;font-weight:800;letter-spacing:0}

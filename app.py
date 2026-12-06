@@ -101,28 +101,23 @@ class Order(db.Model):
     total=db.Column(db.Integer,default=0)
     customer_id=db.Column(db.Integer,db.ForeignKey("customer.id"),nullable=True,index=True)
 
-def validate_csrf_form():
-    sent = request.form.get("csrf_token", "")
-    saved = session.get("csrf_token", "")
-    if not saved or not secrets.compare_digest(sent, saved):
-        app.logger.warning(
-            "CSRF rejected POST path=%s token_present=%s session_token_present=%s",
-            request.path, bool(sent), bool(saved)
-        )
-        abort(400, description="درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.")
-    return True
-
-
 @app.before_request
 def request_diagnostics_and_csrf():
+    # Log the request before touching request.form: multipart parsing can fail
+    # before the view function is entered, so this is essential for diagnosis.
     if request.method == "POST":
         app.logger.info(
             "Incoming POST path=%s content_type=%s content_length=%s",
             request.path, request.mimetype, request.content_length
         )
-        # Defer multipart parsing until its endpoint has logged entry.
-        if request.mimetype != "multipart/form-data":
-            validate_csrf_form()
+        sent = request.form.get("csrf_token", "")
+        saved = session.get("csrf_token", "")
+        if not saved or not secrets.compare_digest(sent, saved):
+            app.logger.warning(
+                "CSRF rejected POST path=%s token_present=%s session_token_present=%s",
+                request.path, bool(sent), bool(saved)
+            )
+            abort(400, description="درخواست معتبر نیست؛ صفحه را تازه‌سازی کنید.")
 
 @app.after_request
 def security_headers(response):
@@ -242,19 +237,10 @@ def product_image(pid):
     stored = ProductImage.query.get(pid)
     if stored:
         return send_file(io.BytesIO(stored.data), mimetype=stored.mime_type,
-                         download_name=f"product-{pid}", max_age=0)
+                         download_name=f"product-{pid}", max_age=3600)
     if product.image and product.image != "database-image":
         return redirect(url_for("static", filename="uploads/" + os.path.basename(product.image)))
     abort(404)
-
-@app.errorhandler(413)
-def upload_too_large(error):
-    app.logger.warning(
-        "Request rejected as too large: path=%s content_length=%s max=%s",
-        request.path, request.content_length, app.config.get("MAX_CONTENT_LENGTH")
-    )
-    return "حجم درخواست بیش از حد مجاز است. لطفاً تصویر کوچک‌تری انتخاب کنید.", 413
-
 
 @app.route("/healthz")
 def healthz():
@@ -458,30 +444,28 @@ def admin_product():
     if not admin_ok():
         abort(403)
 
+    title = request.form.get("title", "").strip()
+    description = request.form.get("description", "").strip()
+
+    def digits(value):
+        return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).replace(",", "").replace("٬", "").strip()
+
     try:
-        validate_csrf_form()
-        title = request.form.get("title", "").strip()
-        description = request.form.get("description", "").strip()
+        price = int(digits(request.form.get("price", "0")))
+        stock = int(digits(request.form.get("stock", "0")))
+    except (TypeError, ValueError):
+        flash("قیمت و موجودی باید عدد صحیح باشند.")
+        return redirect(url_for("admin"))
 
-        def digits(value):
-            return value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")).replace(",", "").replace("٬", "").strip()
+    if not title or price < 0 or stock < 0:
+        flash("نام، قیمت یا موجودی نامعتبر است.")
+        return redirect(url_for("admin"))
 
-        try:
-            price = int(digits(request.form.get("price", "0")))
-            stock = int(digits(request.form.get("stock", "0")))
-        except (TypeError, ValueError):
-            flash("قیمت و موجودی باید عدد صحیح باشند.")
-            return redirect(url_for("admin"))
-
-        if not title or price < 0 or stock < 0:
-            flash("نام، قیمت یا موجودی نامعتبر است.")
-            return redirect(url_for("admin"))
-
+    try:
         uploaded = request.files.get("image")
-        app.logger.info(
-            "Product create: upload=%s content_length=%s",
-            bool(uploaded and uploaded.filename), request.content_length
-        )
+        app.logger.info("Product create: upload=%s bytes=%s filename_present=%s",
+                        bool(uploaded and uploaded.filename), request.content_length,
+                        bool(uploaded and uploaded.filename))
         image_data, image_mime = read_product_image(uploaded)
 
         product = Product(
@@ -505,8 +489,8 @@ def admin_product():
         return redirect(url_for("admin"))
     except Exception:
         db.session.rollback()
-        app.logger.exception("Product create request failed during multipart parsing, image processing, or database commit")
-        flash("ثبت محصول انجام نشد. خطای درخواست یا ذخیره‌سازی در گزارش سرور ثبت شد.")
+        app.logger.exception("Product creation failed during upload or database commit")
+        flash("ثبت محصول انجام نشد. خطای سرور ثبت شده است؛ لطفاً گزارش Logs را بررسی کنید.")
         return redirect(url_for("admin"))
 
     flash("محصول با موفقیت اضافه شد.")
@@ -516,12 +500,6 @@ def admin_product():
 def edit_product(pid):
     if not admin_ok():
         abort(403)
-    if request.method == "POST":
-        app.logger.info(
-            "Admin product edit endpoint entered: pid=%s content_type=%s content_length=%s",
-            pid, request.mimetype, request.content_length
-        )
-        validate_csrf_form()
     product = Product.query.get_or_404(pid)
     if request.method == "GET":
         return render_template("edit_product.html", p=product)
@@ -628,9 +606,33 @@ def about():
 def contact():
     return render_template("simple.html", page_title="تماس با پوزکالا", heading="تماس با پوزکالا", content="برای ارتباط با پوزکالا از شماره تماس و لینک شبکه اجتماعی درج‌شده در پایین سایت استفاده کنید.")
 
+
+@app.route("/feeds/products.xml")
+def products_feed():
+    """Public product export in a common Google Merchant RSS shape."""
+    from xml.etree.ElementTree import Element, SubElement, tostring
+    from flask import Response
+    root = Element("rss", {"version": "2.0", "xmlns:g": "http://base.google.com/ns/1.0"})
+    channel = SubElement(root, "channel")
+    SubElement(channel, "title").text = "پوزکالا"
+    SubElement(channel, "link").text = "https://pozzkala.ir/"
+    SubElement(channel, "description").text = "محصولات موجود پوزکالا"
+    for p in Product.query.filter(Product.stock > 0).order_by(Product.id.asc()).all():
+        item = SubElement(channel, "item")
+        SubElement(item, "{http://base.google.com/ns/1.0}id").text = str(p.id)
+        SubElement(item, "{http://base.google.com/ns/1.0}title").text = p.title
+        SubElement(item, "{http://base.google.com/ns/1.0}description").text = (p.description or p.title)[:5000]
+        SubElement(item, "{http://base.google.com/ns/1.0}link").text = f"https://pozzkala.ir/product/{p.id}"
+        SubElement(item, "{http://base.google.com/ns/1.0}image_link").text = f"https://pozzkala.ir/product-image/{p.id}" if p.image else ""
+        SubElement(item, "{http://base.google.com/ns/1.0}availability").text = "in_stock"
+        SubElement(item, "{http://base.google.com/ns/1.0}price").text = f"{p.price} IRR"
+        SubElement(item, "{http://base.google.com/ns/1.0}condition").text = "new"
+    payload = tostring(root, encoding="utf-8", xml_declaration=True)
+    return Response(payload, mimetype="application/rss+xml; charset=utf-8")
+
 @app.route("/robots.txt")
 def robots():
-    return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nDisallow: /track\nDisallow: /order\nSitemap: https://www.pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
+    return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nDisallow: /track\nDisallow: /order\nSitemap: https://pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
 @app.route("/sitemap.xml")
 def sitemap():
     urls=[url_for("index",_external=True),url_for("buy_pos",_external=True),url_for("mobile_pos",_external=True),url_for("compare",_external=True),url_for("guide",_external=True),url_for("repairs",_external=True),url_for("about",_external=True),url_for("contact",_external=True)]
