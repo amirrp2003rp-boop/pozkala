@@ -236,8 +236,10 @@ def product_image(pid):
     product = Product.query.get_or_404(pid)
     stored = ProductImage.query.get(pid)
     if stored:
+        # The URL stays the same when an admin replaces an image. Avoid a long
+        # browser cache so customers see the newly uploaded image immediately.
         return send_file(io.BytesIO(stored.data), mimetype=stored.mime_type,
-                         download_name=f"product-{pid}", max_age=3600)
+                         download_name=f"product-{pid}", max_age=0)
     if product.image and product.image != "database-image":
         return redirect(url_for("static", filename="uploads/" + os.path.basename(product.image)))
     abort(404)
