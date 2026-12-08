@@ -1,1 +1,34 @@
-{% extends "base.html" %}{% block title %}{{page_title}}{% endblock %}{% block description %}{{page_text}}{% endblock %}{% block content %}<section class="band"><h1>{{page_heading}}</h1><p>{{page_text}}</p><p>در پوزکالا اطلاعات محصولات موجود، قیمت درج‌شده و مشخصات هر دستگاه را بررسی کنید. برای انتخاب بهتر، <a href="/guide">راهنمای خرید کارتخوان</a> و <a href="/compare">صفحه مقایسه</a> را هم ببینید.</p></section><div class="grid">{% for p in products %}<article class="product"><h3>{{p.title}}</h3>{% if p.image %}<img class="detailimg" src="{{url_for('product_image',pid=p.id)}}" alt="تصویر {{p.title}}" loading="lazy">{% endif %}<p>{{p.price|price_fa}} تومان</p><a class="btn" href="{{url_for('product',pid=p.id)}}">جزئیات و سفارش</a></article>{% else %}<p>محصول موجودی برای نمایش ثبت نشده است.</p>{% endfor %}</div>{% endblock %}
+{% extends "base.html" %}
+{% block title %}{{page_title}}{% endblock %}
+{% block description %}{{page_text}}{% endblock %}
+{% block og_title %}{{page_title}}{% endblock %}
+{% block og_description %}{{page_text}}{% endblock %}
+{% block content %}
+<section class="catalog-hero">
+  <div class="catalog-hero-copy">
+    <span class="eyebrow">پوزکالا | فروش تجهیزات پرداخت</span>
+    <h1>{{page_heading}}</h1>
+    <p>{{page_text}}</p>
+    <div class="catalog-actions"><a class="btn" href="#available-products">مشاهده محصولات</a><a class="btn secondary" href="/guide">راهنمای انتخاب کارتخوان</a></div>
+  </div>
+  <div class="catalog-hero-art" aria-hidden="true"><div class="catalog-orbit orbit-one"></div><div class="catalog-orbit orbit-two"></div><div class="hero-terminal"><div class="terminal-nfc">)))</div><div class="terminal-screen"></div><div class="terminal-keys"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><span class="hero-art-caption">پرداخت آسان، انتخاب آگاهانه</span></div>
+</section>
+<section class="value-strip" aria-label="مزیت‌های خرید از پوزکالا">
+  <div><span class="value-icon">✓</span><span><strong>مشخصات شفاف</strong><small>اطلاعات هر محصول در صفحه اختصاصی</small></span></div>
+  <div><span class="value-icon">▤</span><span><strong>قیمت و موجودی</strong><small>بررسی اطلاعات ثبت‌شده پیش از سفارش</small></span></div>
+  <div><span class="value-icon">⌕</span><span><strong>راهنمای انتخاب</strong><small>مطالعه راهنما و مقایسه محصولات</small></span></div>
+</section>
+<section class="catalog-section" id="available-products">
+  <div class="section-heading"><div><span class="eyebrow">انتخاب محصول</span><h2>کارتخوان‌های موجود</h2><p>مدل‌ها، قیمت و موجودی را بررسی کنید و برای دیدن جزئیات هر دستگاه وارد صفحه محصول شوید.</p></div><a class="text-link" href="/compare">مقایسه کارتخوان‌ها ←</a></div>
+  <div class="grid catalog-grid">{% for p in products %}
+    <article class="product catalog-product">
+      <a class="catalog-product-image" href="{{url_for('product',pid=p.id)}}" aria-label="مشاهده {{p.title}}">
+        {% if p.image %}<img src="{{url_for('product_image',pid=p.id)}}" alt="کارتخوان {{p.title}}" loading="lazy" decoding="async">
+        {% else %}<div class="pos-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}
+      </a>
+      <div class="catalog-product-info"><h3>{{p.title}}</h3><p class="catalog-price">{{p.price|price_fa}} <small>تومان</small></p><p class="catalog-stock">موجودی: {{p.stock|default(0)}} عدد</p><a class="btn catalog-product-cta" href="{{url_for('product',pid=p.id)}}">مشاهده جزئیات و سفارش</a></div>
+    </article>
+  {% else %}<div class="empty-state"><strong>در حال حاضر محصولی برای نمایش موجود نیست.</strong><p>بعداً دوباره به این صفحه سر بزنید یا برای راهنمایی با پوزکالا تماس بگیرید.</p></div>{% endfor %}</div>
+</section>
+<section class="catalog-help"><div><span class="eyebrow">نیاز به راهنمایی دارید؟</span><h2>برای انتخاب دستگاه مناسب، از راهنمای خرید شروع کنید.</h2><p>پیش از سفارش، مشخصات، روش اتصال و نیازهای کسب‌وکار خود را بررسی کنید. همچنین می‌توانید محصولات موجود را با یکدیگر مقایسه کنید.</p></div><div class="catalog-help-actions"><a class="btn" href="/guide">راهنمای خرید کارتخوان</a><a class="btn secondary" href="/contact">ارتباط با پوزکالا</a></div></section>
+{% endblock %}
