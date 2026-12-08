@@ -41,4 +41,40 @@ document.querySelectorAll('.js-price-input').forEach(input=>{
   input.value=format(input.value);
   input.addEventListener('input',()=>{input.value=format(input.value);});
 });
+
+// Display all visible page numbers with Persian digits (without changing form values or scripts).
+(()=>{
+  const digits={'0':'۰','1':'۱','2':'۲','3':'۳','4':'۴','5':'۵','6':'۶','7':'۷','8':'۸','9':'۹'};
+  const convert=text=>text.replace(/[0-9]/g,ch=>digits[ch]);
+  const skip='SCRIPT,STYLE,TEXTAREA,INPUT,SELECT,OPTION,CODE,PRE';
+  function convertNode(root){
+    if(root.nodeType===Node.TEXT_NODE){
+      if(root.parentElement && !root.parentElement.closest(skip)){
+        const updated=convert(root.nodeValue);
+        if(updated!==root.nodeValue) root.nodeValue=updated;
+      }
+      return;
+    }
+    if(root.nodeType!==Node.ELEMENT_NODE && root.nodeType!==Node.DOCUMENT_FRAGMENT_NODE) return;
+    if(root.nodeType===Node.ELEMENT_NODE && root.matches(skip)) return;
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    const nodes=[];
+    while(walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node=>{
+      if(node.parentElement && !node.parentElement.closest(skip)){
+        const updated=convert(node.nodeValue);
+        if(updated!==node.nodeValue) node.nodeValue=updated;
+      }
+    });
+  }
+  convertNode(document.body);
+  const observer=new MutationObserver(records=>{
+    records.forEach(record=>{
+      if(record.type==='characterData') convertNode(record.target);
+      record.addedNodes && record.addedNodes.forEach(convertNode);
+    });
+  });
+  observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+})();
+
 </script></body></html>
