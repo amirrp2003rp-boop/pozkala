@@ -55,6 +55,16 @@ os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 Image.MAX_IMAGE_PIXELS = app.config["MAX_IMAGE_PIXELS"]
 db = SQLAlchemy(app)
 
+def format_price_fa(value):
+    try:
+        number = int(value or 0)
+    except (TypeError, ValueError):
+        number = 0
+    formatted = f"{number:,}"
+    return formatted.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+
+app.jinja_env.filters["price_fa"] = format_price_fa
+
 class Product(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     title=db.Column(db.String(160),nullable=False)

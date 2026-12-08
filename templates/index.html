@@ -15,7 +15,7 @@
   <div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div>
 </div>
 {% endif %}
-</div><h3>{{p.title}}</h3><p>{{p.price|int}} تومان</p><p class="muted">موجودی: {{p.stock}}</p><a href="/product/{{p.id}}">مشاهده جزئیات {{p.title}}</a></article>{% else %}<p class="empty">در حال حاضر محصولی ثبت نشده است.</p>{% endfor %}</div>
+</div><h3>{{p.title}}</h3><p>{{p.price|price_fa}} تومان</p><p class="muted">موجودی: {{p.stock}}</p><a href="/product/{{p.id}}">مشاهده جزئیات {{p.title}}</a></article>{% else %}<p class="empty">در حال حاضر محصولی ثبت نشده است.</p>{% endfor %}</div>
 <section class="band"><h2>خدمات تعمیر کارتخوان</h2><p>اگر دستگاه کارتخوان شما دچار مشکل شده یا به بررسی و تعمیر نیاز دارد، درخواست تعمیر کارتخوان را از طریق فرم پوزکالا ثبت کنید. مدل دستگاه و توضیح مشکل را وارد کنید تا درخواست شما ثبت شود.</p><a class="btn" href="/repairs">ثبت درخواست تعمیر کارتخوان</a></section>
 <section><h2>پوزکالا؛ فروش و خدمات کارتخوان</h2><p>پوزکالا بستری برای مشاهده کارتخوان‌های عرضه‌شده، بررسی مشخصات و قیمت، ثبت سفارش و ارسال درخواست تعمیر است. برای دسترسی سریع، از صفحات فروش، راهنمای انتخاب و تعمیرات استفاده کنید.</p><p><a href="/about">درباره پوزکالا</a> | <a href="/contact">تماس</a> | <a href="/guide">راهنمای خرید کارتخوان</a></p></section>
 <section><h2>پیگیری سفارش</h2><p>برای پیگیری سفارش ثبت‌شده، کد پیگیری و شماره تماس خود را وارد کنید.</p><a class="btn secondary" href="/track">پیگیری سفارش</a></section>

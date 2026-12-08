@@ -1,7 +1,7 @@
 <!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102d42"><title>{% block title %}پوزکالا | فروش و تعمیر تخصصی کارتخوان{% endblock %}</title><meta name="description" content="{% block description %}خرید انواع کارتخوان و ثبت درخواست تعمیر تخصصی دستگاه کارتخوان در پوزکالا. مشاهده محصولات، ثبت سفارش و پیگیری خدمات.{% endblock %}"><meta name="robots" content="{% block robots %}index,follow{% endblock %}"><link rel="canonical" href="{{ 'https://pozzkala.ir' ~ request.path }}"><meta property="og:locale" content="fa_IR"><meta property="og:type" content="website"><meta property="og:site_name" content="پوزکالا"><meta property="og:title" content="{% block og_title %}پوزکالا | فروش و تعمیر تخصصی کارتخوان{% endblock %}"><meta property="og:description" content="{% block og_description %}خرید کارتخوان و خدمات تعمیر تخصصی در پوزکالا.{% endblock %}"><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"پوزکالا","url":"https://pozzkala.ir/","description":"فروش کارتخوان و خدمات تعمیر تخصصی دستگاه‌های کارتخوان","sameAs":[]}</script><meta property="og:url" content="{{ 'https://pozzkala.ir' ~ request.path }}"><link rel="icon" type="image/png" sizes="96x96" href="{{ url_for('static',filename='favicon.png') }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static',filename='apple-touch-icon.png') }}">
 <meta name="twitter:card" content="summary">
-<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}?v=20261206-brandseo8"></head><body><header class="site-header" id="site-header">
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}?v=20261208-product-photo-v12"></head><body><header class="site-header" id="site-header">
   <div class="header-brand-group">
     <a class="logo" href="/" aria-label="صفحه اصلی پوزکالا"><img src="{{ url_for('static',filename='logo-mark.svg') }}" alt="" width="38" height="38"><span>پوزکالا</span></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="باز کردن منو" id="menu-toggle">
@@ -29,4 +29,16 @@
  document.addEventListener('click',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!button.contains(e.target))setOpen(false)});
  menu.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>setOpen(false)));
 })();
+
+// Price fields: group thousands with commas and display Persian digits.
+document.querySelectorAll('.js-price-input').forEach(input=>{
+  const toAscii=value=>value.replace(/[۰-۹٠-٩]/g,ch=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch)>=0?'۰۱۲۳۴۵۶۷۸۹'.indexOf(ch):'٠١٢٣٤٥٦٧٨٩'.indexOf(ch)));
+  const format=value=>{
+    const digits=toAscii(value).replace(/[^0-9]/g,'');
+    if(!digits) return '';
+    return digits.replace(/\\B(?=(\\d{3})+(?!\\d))/g,',').replace(/[0-9]/g,ch=>'۰۱۲۳۴۵۶۷۸۹'[Number(ch)]);
+  };
+  input.value=format(input.value);
+  input.addEventListener('input',()=>{input.value=format(input.value);});
+});
 </script></body></html>

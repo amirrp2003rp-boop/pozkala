@@ -5,7 +5,7 @@
   <form method="post" action="{{ url_for('edit_product', pid=p.id) }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>نام محصول<input name="title" value="{{ p.title }}" required></label>
-    <label>قیمت (تومان)<input name="price" type="text" inputmode="numeric" value="{{ p.price }}" required></label>
+    <label>قیمت (تومان)<input name="price" type="text" inputmode="numeric" class="js-price-input" dir="ltr" autocomplete="off" value="{{ p.price|price_fa }}" required></label>
     <label>موجودی<input name="stock" type="text" inputmode="numeric" value="{{ p.stock }}" required></label>
     <label>شرح<textarea name="description">{{ p.description or "" }}</textarea></label>
     <p>پیش‌نمایش تصویر محصول:</p>
