@@ -157,7 +157,13 @@ def security_headers(response):
     # This also prevents intermediaries from caching a personalized robots response.
     if request.path in ("/robots.txt", "/sitemap.xml", "/feeds/products.xml"):
         response.vary.discard("Cookie")
-        response.headers.setdefault("Cache-Control", "public, max-age=300, s-maxage=300")
+        # Do not serve a stale or session-specific crawler policy.
+        if request.path == "/robots.txt":
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        else:
+            response.headers.setdefault("Cache-Control", "public, max-age=300, s-maxage=300")
     else:
         response.vary.add("Cookie")
     if request.path in ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact") or request.path.startswith("/product/"):
@@ -695,21 +701,10 @@ def products_feed():
 
 @app.route("/robots.txt", methods=["GET", "HEAD"])
 def robots():
-    # Keep crawler policy explicit and independent of sessions/database state.
-    # Public pages remain crawlable; private/account and transactional areas stay excluded.
+    # One unambiguous policy applies to Googlebot and all other compliant bots.
+    # Public storefront pages remain crawlable; private and transactional paths
+    # are excluded. A robots rule is not an access-control mechanism.
     policy = (
-        "User-agent: Googlebot\n"
-        "Allow: /\n"
-        "Disallow: /admin\n"
-        "Disallow: /cart\n"
-        "Disallow: /checkout\n"
-        "Disallow: /track\n"
-        "Disallow: /order\n"
-        "Disallow: /account\n"
-        "Disallow: /login\n"
-        "Disallow: /register\n"
-        "Disallow: /portal\n"
-        "\n"
         "User-agent: *\n"
         "Allow: /\n"
         "Disallow: /admin\n"
@@ -727,7 +722,9 @@ def robots():
     app.logger.info("Crawler policy served path=/robots.txt status=200")
     response = Response(policy, status=200, content_type="text/plain; charset=utf-8")
     response.headers["X-Robots-Tag"] = "all"
-    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
     return response
 @app.route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap():
