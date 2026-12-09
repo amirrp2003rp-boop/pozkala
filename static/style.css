@@ -571,3 +571,159 @@ main{margin-top:30px;margin-bottom:64px}
     max-width:205px;transform:scale(.86);transform-origin:top right;
   }
 }
+
+
+/* v24 correction: restore the original right-side hamburger navigation on ALL screens. */
+.site-header{
+  display:flex!important;
+  direction:rtl!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:18px!important;
+  min-height:82px;
+  padding:12px clamp(16px,5vw,64px);
+}
+.header-brand-group{
+  display:flex!important;
+  direction:ltr!important;
+  flex:0 0 auto!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
+  gap:13px!important;
+  grid-column:auto!important;
+  grid-row:auto!important;
+  margin:0!important;
+  order:0!important;
+}
+.site-header .logo{
+  order:1!important;
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  gap:9px!important;
+  white-space:nowrap;
+}
+.site-header .menu-toggle{
+  order:2!important;
+  display:flex!important;
+  flex:0 0 46px!important;
+  width:46px!important;
+  min-width:46px!important;
+  height:46px!important;
+  min-height:46px!important;
+  align-items:center!important;
+  justify-content:center!important;
+  flex-direction:column!important;
+  gap:6px!important;
+  padding:0!important;
+  margin:0!important;
+  visibility:visible!important;
+}
+.header-contact{
+  display:flex!important;
+  order:1!important;
+  margin:0!important;
+  margin-inline-start:auto!important;
+  grid-column:auto!important;
+  grid-row:auto!important;
+  align-items:flex-start!important;
+}
+.site-header nav#main-nav,
+.site-header nav#main-nav[hidden]{
+  position:absolute!important;
+  top:calc(100% + 9px)!important;
+  right:clamp(16px,5vw,64px)!important;
+  left:auto!important;
+  z-index:1002!important;
+  display:none!important;
+  flex-direction:column!important;
+  align-items:stretch!important;
+  justify-content:flex-start!important;
+  flex-wrap:nowrap!important;
+  width:min(340px,calc(100vw - 28px))!important;
+  max-height:min(72vh,560px)!important;
+  overflow-y:auto!important;
+  margin:0!important;
+  padding:12px!important;
+  background:linear-gradient(150deg,#09283b,#104353)!important;
+  border:1px solid #426171!important;
+  border-radius:18px!important;
+  box-shadow:0 24px 55px #06152166!important;
+  opacity:0!important;
+  visibility:hidden!important;
+  pointer-events:none!important;
+  transform:translateY(-8px)!important;
+}
+.site-header nav#main-nav.open{
+  display:flex!important;
+  opacity:1!important;
+  visibility:visible!important;
+  pointer-events:auto!important;
+  transform:translateY(0)!important;
+}
+.site-header nav#main-nav a{
+  display:block!important;
+  width:100%!important;
+  padding:11px 14px!important;
+  color:#fff!important;
+  font-size:.9rem!important;
+  white-space:normal!important;
+}
+.site-header nav#main-nav a:hover,
+.site-header nav#main-nav a:focus-visible{
+  background:#ffffff12!important;
+  color:#a5efdf!important;
+}
+.site-header nav#main-nav[hidden]{display:none!important}
+
+/* Keep the reassurance card visually attached to the POS terminal, not detached above it. */
+.home-hero-v21 .home-hero-visual{position:relative!important;isolation:isolate}
+.home-hero-v21 .hero-floating-card{
+  top:38%!important;
+  left:calc(50% + 35px)!important;
+  right:auto!important;
+  bottom:auto!important;
+  max-width:220px;
+  transform:translateY(-50%) scale(.92)!important;
+  transform-origin:left center!important;
+  z-index:3;
+}
+.home-hero-v21 .hero-floating-card::after{
+  content:"";
+  position:absolute;
+  left:24px;
+  bottom:-13px;
+  width:2px;
+  height:15px;
+  border-radius:2px;
+  background:rgba(163,240,223,.95);
+  transform:rotate(24deg);
+  transform-origin:top;
+}
+@media(max-width:1050px){
+  .site-header{gap:12px!important;padding-inline:18px!important}
+  .header-contact{font-size:.65rem!important}
+}
+@media(max-width:700px){
+  .site-header{min-height:70px!important;padding:9px 14px!important}
+  .header-brand-group{gap:11px!important}
+  .site-header .logo{font-size:1.4rem!important}
+  .site-header .logo img{width:37px!important;height:37px!important;flex-basis:37px!important}
+  .header-contact{display:none!important}
+  .site-header nav#main-nav,
+  .site-header nav#main-nav[hidden]{right:12px!important;width:min(340px,calc(100vw - 24px))!important}
+  .home-hero-v21 .home-hero-visual{min-height:275px!important}
+  .home-hero-v21 .hero-floating-card{
+    top:40%!important;
+    left:calc(50% + 24px)!important;
+    right:auto!important;
+    bottom:auto!important;
+    max-width:195px;
+    padding:10px 12px;
+    transform:translateY(-50%) scale(.84)!important;
+    transform-origin:left center!important;
+  }
+}
+@media(max-width:390px){
+  .home-hero-v21 .hero-floating-card{max-width:180px;transform:translateY(-50%) scale(.78)!important}
+}
