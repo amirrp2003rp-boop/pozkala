@@ -1,22 +1,69 @@
 {% extends "base.html" %}
 {% block title %}پوزکالا | فروش و تعمیر تخصصی کارتخوان{% endblock %}
-{% block description %}پوزکالا؛ خرید و فروش کارتخوان و دستگاه پوز، بررسی قیمت کارتخوان و کارتخوان سیار و ثبت درخواست تعمیر کارتخوان. مشاهده محصولات و خدمات.{% endblock %}
+{% block description %}پوزکالا؛ فروش دستگاه کارتخوان و پوز سیار، بررسی مشخصات و قیمت محصولات، ثبت سفارش و خدمات تخصصی تعمیر کارتخوان.{% endblock %}
 {% block og_title %}پوزکالا | فروش و تعمیر تخصصی کارتخوان{% endblock %}
-{% block og_description %}خرید دستگاه پوز و کارتخوان سیار، بررسی قیمت و خدمات تعمیر کارتخوان در پوزکالا.{% endblock %}
+{% block og_description %}مشاهده کارتخوان‌های موجود، مقایسه مشخصات و قیمت، ثبت سفارش و درخواست تعمیر در پوزکالا.{% endblock %}
 {% block content %}
-<section class="hero"><div><span class="eyebrow">فروش کارتخوان و خدمات تعمیر</span><h1>خرید کارتخوان و خدمات تخصصی تعمیر کارتخوان</h1><p>برای خرید دستگاه کارتخوان و پوز سیار، بررسی قیمت و مشخصات، ثبت سفارش یا درخواست تعمیر کارتخوان، از خدمات پوزکالا استفاده کنید.</p><a class="btn" href="/buy-pos">مشاهده کارتخوان‌ها</a> <a class="btn secondary" href="/repairs">ثبت درخواست تعمیر</a></div><div class="hero-art">POS<span>پوزکالا</span></div></section>
-<section><h2>فروش کارتخوان و خرید دستگاه پوز از پوزکالا</h2><p>محصولات موجود را مشاهده کنید، قیمت و مشخصات را بررسی کنید و برای خرید کارتخوان مناسب نیاز خود اقدام کنید. در پوزکالا می‌توانید قیمت کارتخوان، موجودی و توضیحات هر دستگاه را بررسی کنید. برای انتخاب بهتر، راهنمای خرید و بخش مقایسه را نیز ببینید.</p><p><a href="/guide">راهنمای خرید کارتخوان</a> | <a href="/compare">مقایسه کارتخوان‌ها</a> | <a href="/mobile-pos">کارتخوان سیار</a></p></section>
-<section><h2>خرید دستگاه پوز و بررسی قیمت کارتخوان</h2><p>برای خرید دستگاه پوز یا کارتخوان، محصولات موجود پوزکالا را همراه با قیمت، مشخصات و موجودی بررسی کنید. اطلاعات هر محصول در صفحه اختصاصی آن درج شده است تا انتخاب و ثبت سفارش را با آگاهی انجام دهید.</p><p><a href="/buy-pos">خرید کارتخوان</a> | <a href="/mobile-pos">کارتخوان سیار</a></p></section>
-<section><h2>انتخاب کارتخوان مناسب</h2><p>برای انتخاب دستگاه کارتخوان، نوع استفاده، روش اتصال، شرایط خدمات و نیازهای کسب‌وکار خود را در نظر بگیرید. در صفحات محصول پوزکالا، اطلاعات و قیمت‌های درج‌شده را بررسی کنید و پیش از سفارش درباره شرایط خرید سؤال کنید.</p><p><a href="/buy-pos">خرید دستگاه کارتخوان</a> | <a href="/mobile-pos">مشاهده کارتخوان سیار</a></p></section>
-<h2>کارتخوان‌های موجود</h2><div class="grid">{% for p in products %}<article class="product"><div class="device product-visual">
-{% if p.image %}<img src="{{url_for('product_image',pid=p.id)}}" alt="تصویر دستگاه کارتخوان {{p.title}}" loading="lazy">
-{% else %}
-<div class="pos-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان">
-  <div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div>
-</div>
-{% endif %}
-</div><h3>{{p.title}}</h3><p>{{p.price|price_fa}} تومان</p><p class="muted">موجودی: {{p.stock}}</p><a href="/product/{{p.id}}">مشاهده جزئیات {{p.title}}</a></article>{% else %}<p class="empty">در حال حاضر محصولی ثبت نشده است.</p>{% endfor %}</div>
-<section class="band"><h2>خدمات تعمیر کارتخوان</h2><p>اگر دستگاه کارتخوان شما دچار مشکل شده یا به بررسی و تعمیر نیاز دارد، درخواست تعمیر کارتخوان را از طریق فرم پوزکالا ثبت کنید. مدل دستگاه و توضیح مشکل را وارد کنید تا درخواست شما ثبت شود.</p><a class="btn" href="/repairs">ثبت درخواست تعمیر کارتخوان</a></section>
-<section><h2>پوزکالا؛ فروش و خدمات کارتخوان</h2><p>پوزکالا بستری برای مشاهده کارتخوان‌های عرضه‌شده، بررسی مشخصات و قیمت، ثبت سفارش و ارسال درخواست تعمیر است. برای دسترسی سریع، از صفحات فروش، راهنمای انتخاب و تعمیرات استفاده کنید.</p><p><a href="/about">درباره پوزکالا</a> | <a href="/contact">تماس</a> | <a href="/guide">راهنمای خرید کارتخوان</a></p></section>
-<section><h2>پیگیری سفارش</h2><p>برای پیگیری سفارش ثبت‌شده، کد پیگیری و شماره تماس خود را وارد کنید.</p><a class="btn secondary" href="/track">پیگیری سفارش</a></section>
+<section class="home-hero">
+  <div class="home-hero-copy">
+    <span class="eyebrow">پوزکالا | فروش و خدمات تجهیزات پرداخت</span>
+    <h1>انتخاب مطمئن کارتخوان، از بررسی تا سفارش</h1>
+    <p>مدل‌های موجود را ببینید، مشخصات و قیمت را مقایسه کنید و برای خرید یا دریافت خدمات تعمیر، مسیر مناسب را انتخاب کنید.</p>
+    <div class="home-hero-actions">
+      <a class="btn" href="/buy-pos">مشاهده کارتخوان‌ها</a>
+      <a class="btn secondary" href="/repairs">درخواست تعمیر</a>
+    </div>
+    <div class="home-hero-note"><span aria-hidden="true">✓</span> اطلاعات محصول و موجودی پیش از سفارش قابل بررسی است</div>
+  </div>
+  <div class="home-hero-visual" aria-hidden="true">
+    <div class="home-glow"></div>
+    <div class="home-terminal">
+      <div class="home-terminal-nfc">)))</div><div class="home-terminal-screen"></div>
+      <div class="home-terminal-keys"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <span>POS</span>
+    </div>
+    <div class="home-floating-label">پرداخت آسان، انتخاب آگاهانه</div>
+  </div>
+</section>
+
+<section class="home-benefits" aria-label="مزیت‌های پوزکالا">
+  <article><span class="home-benefit-icon">01</span><div><strong>مشخصات شفاف</strong><p>اطلاعات هر دستگاه در صفحه اختصاصی محصول</p></div></article>
+  <article><span class="home-benefit-icon">02</span><div><strong>انتخاب آگاهانه</strong><p>دسترسی به راهنما و مقایسه کارتخوان‌ها</p></div></article>
+  <article><span class="home-benefit-icon">03</span><div><strong>خدمات تعمیر</strong><p>امکان ثبت درخواست بررسی و تعمیر دستگاه</p></div></article>
+</section>
+
+<section class="home-section" id="products">
+  <div class="home-section-heading">
+    <div><span class="eyebrow">محصولات پوزکالا</span><h2>کارتخوان‌های موجود</h2><p>قیمت و موجودی را بررسی کنید و برای مشاهده جزئیات هر دستگاه وارد صفحه محصول شوید.</p></div>
+    <a class="text-link" href="/buy-pos">مشاهده همه محصولات ←</a>
+  </div>
+  <div class="grid catalog-grid">{% for p in products %}
+    <article class="product catalog-product">
+      <a class="catalog-product-image" href="{{url_for('product',pid=p.id)}}" aria-label="مشاهده {{p.title}}">
+        {% if p.image %}<img src="{{url_for('product_image',pid=p.id)}}" alt="تصویر کارتخوان {{p.title}}" loading="lazy" decoding="async">
+        {% else %}<div class="pos-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}
+      </a>
+      <div class="catalog-product-info"><h3>{{p.title}}</h3><p class="catalog-price">{{p.price|price_fa}} <small>تومان</small></p><p class="catalog-stock">موجودی: {{p.stock|default(0)}} عدد</p><a class="btn catalog-product-cta" href="{{url_for('product',pid=p.id)}}">مشاهده جزئیات و سفارش</a></div>
+    </article>
+  {% else %}<div class="empty-state"><strong>در حال حاضر محصولی برای نمایش موجود نیست.</strong><p>برای راهنمایی درباره محصولات با پوزکالا تماس بگیرید.</p><a class="btn" href="/contact">تماس با پوزکالا</a></div>{% endfor %}</div>
+</section>
+
+<section class="home-guidance">
+  <div><span class="eyebrow">راهنمای انتخاب</span><h2>هنوز برای انتخاب مدل مناسب مطمئن نیستید؟</h2><p>پیش از سفارش، نوع استفاده، روش اتصال و نیازهای کسب‌وکار خود را در نظر بگیرید. راهنمای خرید و صفحه مقایسه به شما کمک می‌کنند اطلاعات مدل‌ها را کنار هم بررسی کنید.</p></div>
+  <div class="home-guidance-actions"><a class="btn" href="/guide">مطالعه راهنمای خرید</a><a class="btn secondary" href="/compare">مقایسه دستگاه‌ها</a></div>
+</section>
+
+<section class="home-service">
+  <div class="home-service-mark" aria-hidden="true">+</div>
+  <div><span class="eyebrow">خدمات پوزکالا</span><h2>برای تعمیر کارتخوان هم همراه شما هستیم</h2><p>اگر دستگاه شما به بررسی یا تعمیر نیاز دارد، درخواست خود را ثبت کنید تا اطلاعات دستگاه و شرح مشکل در اختیار تیم پوزکالا قرار بگیرد.</p></div>
+  <a class="btn secondary" href="/repairs">ثبت درخواست تعمیر</a>
+</section>
+
+<section class="home-bottom-links">
+  <a href="/mobile-pos">فروش کارتخوان سیار</a>
+  <a href="/guide">راهنمای خرید کارتخوان</a>
+  <a href="/compare">مقایسه کارتخوان‌ها</a>
+  <a href="/track">پیگیری سفارش</a>
+  <a href="/contact">تماس با پوزکالا</a>
+</section>
 {% endblock %}
