@@ -1,6 +1,6 @@
 import os, re, secrets, io, hmac, hashlib
 from datetime import datetime, timedelta
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, Response
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -153,7 +153,17 @@ def security_headers(response):
     if request.path.startswith(private_paths):
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
-    response.vary.add("Cookie")
+    # Public crawler endpoints are deterministic and must not vary by session cookie.
+    # This also prevents intermediaries from caching a personalized robots response.
+    if request.path in ("/robots.txt", "/sitemap.xml", "/feeds/products.xml"):
+        response.vary.discard("Cookie")
+        response.headers.setdefault("Cache-Control", "public, max-age=300, s-maxage=300")
+    else:
+        response.vary.add("Cookie")
+    if request.path in ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact") or request.path.startswith("/product/"):
+        response.headers.setdefault("X-Robots-Tag", "index, follow, max-image-preview:large")
+    elif request.path.startswith(private_paths):
+        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")
@@ -678,19 +688,58 @@ def products_feed():
         SubElement(item, "{http://base.google.com/ns/1.0}link").text = f"https://pozzkala.ir/product/{p.id}"
         SubElement(item, "{http://base.google.com/ns/1.0}image_link").text = f"https://pozzkala.ir/product-image/{p.id}" if p.image else ""
         SubElement(item, "{http://base.google.com/ns/1.0}availability").text = "in_stock"
-        SubElement(item, "{http://base.google.com/ns/1.0}price").text = f"{p.price} IRR"
+        SubElement(item, "{http://base.google.com/ns/1.0}price").text = f"{p.price * 10} IRR"
         SubElement(item, "{http://base.google.com/ns/1.0}condition").text = "new"
     payload = tostring(root, encoding="utf-8", xml_declaration=True)
     return Response(payload, mimetype="application/rss+xml; charset=utf-8")
 
-@app.route("/robots.txt")
+@app.route("/robots.txt", methods=["GET", "HEAD"])
 def robots():
-    return "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /cart\nDisallow: /checkout\nDisallow: /track\nDisallow: /order\nSitemap: https://pozzkala.ir/sitemap.xml\n",200,{"Content-Type":"text/plain; charset=utf-8"}
-@app.route("/sitemap.xml")
+    # Keep crawler policy explicit and independent of sessions/database state.
+    # Public pages remain crawlable; private/account and transactional areas stay excluded.
+    policy = (
+        "User-agent: Googlebot\n"
+        "Allow: /\n"
+        "Disallow: /admin\n"
+        "Disallow: /cart\n"
+        "Disallow: /checkout\n"
+        "Disallow: /track\n"
+        "Disallow: /order\n"
+        "Disallow: /account\n"
+        "Disallow: /login\n"
+        "Disallow: /register\n"
+        "Disallow: /portal\n"
+        "\n"
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /admin\n"
+        "Disallow: /cart\n"
+        "Disallow: /checkout\n"
+        "Disallow: /track\n"
+        "Disallow: /order\n"
+        "Disallow: /account\n"
+        "Disallow: /login\n"
+        "Disallow: /register\n"
+        "Disallow: /portal\n"
+        "\n"
+        "Sitemap: https://pozzkala.ir/sitemap.xml\n"
+    )
+    app.logger.info("Crawler policy served path=/robots.txt status=200")
+    response = Response(policy, status=200, content_type="text/plain; charset=utf-8")
+    response.headers["X-Robots-Tag"] = "all"
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    return response
+@app.route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap():
-    urls=[url_for("index",_external=True),url_for("buy_pos",_external=True),url_for("mobile_pos",_external=True),url_for("compare",_external=True),url_for("guide",_external=True),url_for("repairs",_external=True),url_for("about",_external=True),url_for("contact",_external=True)]
-    urls += [url_for("product",pid=p.id,_external=True) for p in Product.query.all()]
-    return render_template("sitemap.xml",urls=urls),200,{"Content-Type":"application/xml; charset=utf-8"}
+    # Use the canonical host explicitly; never derive sitemap URLs from an incoming Host header.
+    origin = "https://pozzkala.ir"
+    paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact")
+    urls = [origin + path for path in paths]
+    urls += [f"{origin}/product/{p.id}" for p in Product.query.all()]
+    response = app.make_response((render_template("sitemap.xml", urls=urls), 200))
+    response.headers["Content-Type"] = "application/xml; charset=utf-8"
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    return response
 @app.errorhandler(413)
 def upload_too_large(e):
     app.logger.warning(

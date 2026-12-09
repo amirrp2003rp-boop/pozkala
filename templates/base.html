@@ -1,27 +1,57 @@
-<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102d42"><title>{% block title %}پوزکالا | فروش و تعمیر تخصصی کارتخوان{% endblock %}</title><meta name="description" content="{% block description %}خرید انواع کارتخوان و ثبت درخواست تعمیر تخصصی دستگاه کارتخوان در پوزکالا. مشاهده محصولات، ثبت سفارش و پیگیری خدمات.{% endblock %}"><meta name="robots" content="{% block robots %}index,follow{% endblock %}"><link rel="canonical" href="{{ 'https://pozzkala.ir' ~ request.path }}"><meta property="og:locale" content="fa_IR"><meta property="og:type" content="website"><meta property="og:site_name" content="پوزکالا"><meta property="og:title" content="{% block og_title %}پوزکالا | فروش و تعمیر تخصصی کارتخوان{% endblock %}"><meta property="og:description" content="{% block og_description %}خرید کارتخوان و خدمات تعمیر تخصصی در پوزکالا.{% endblock %}"><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"پوزکالا","alternateName":"پوز کالا","url":"https://pozzkala.ir/","description":"فروشگاه پوز کالا؛ فروش کارتخوان و خدمات تعمیر تخصصی دستگاه‌های کارتخوان","sameAs":[]}</script><meta property="og:url" content="{{ 'https://pozzkala.ir' ~ request.path }}"><link rel="icon" type="image/png" sizes="96x96" href="{{ url_for('static',filename='favicon.png') }}">
-<link rel="icon" type="image/png" sizes="48x48" href="{{ url_for('static',filename='favicon-48.png') }}">
-<link rel="icon" href="{{ url_for('static',filename='favicon.ico') }}" sizes="any">
-<link rel="shortcut icon" href="{{ url_for('static',filename='favicon.ico') }}">
-<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static',filename='apple-touch-icon.png') }}">
-<meta name="twitter:card" content="summary">
-<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}?v=20261209-storefront-v20"></head><body><header class="site-header" id="site-header">
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b2639">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}پوزکالا | فروشگاه تخصصی کارتخوان و دستگاه پوز{% endblock %}</title>
+  <meta name="description" content="{% block description %}خرید کارتخوان و دستگاه پوز از فروشگاه پوزکالا؛ بررسی مدل‌ها، قیمت و موجودی، ثبت سفارش و دریافت خدمات تخصصی تعمیر کارتخوان.{% endblock %}">
+  <meta name="robots" content="{% block robots %}index,follow,max-image-preview:large{% endblock %}">
+  <link rel="canonical" href="{{ 'https://pozzkala.ir' ~ request.path }}">
+  <meta property="og:locale" content="fa_IR">
+  <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+  <meta property="og:site_name" content="پوزکالا">
+  <meta property="og:title" content="{% block og_title %}پوزکالا | فروشگاه تخصصی کارتخوان و دستگاه پوز{% endblock %}">
+  <meta property="og:description" content="{% block og_description %}خرید کارتخوان، مشاهده مشخصات و قیمت محصولات و ثبت درخواست خدمات در پوزکالا (پوز کالا).{% endblock %}">
+  <meta property="og:url" content="{{ 'https://pozzkala.ir' ~ request.path }}">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"پوزکالا","alternateName":"پوز کالا","url":"https://pozzkala.ir/","description":"فروشگاه پوز کالا؛ فروش کارتخوان و خدمات تعمیر تخصصی دستگاه‌های کارتخوان"}</script>
+  <link rel="icon" type="image/png" sizes="96x96" href="{{ url_for('static',filename='favicon.png') }}">
+  <link rel="icon" type="image/png" sizes="48x48" href="{{ url_for('static',filename='favicon-48.png') }}">
+  <link rel="icon" href="{{ url_for('static',filename='favicon.ico') }}" sizes="any">
+  <link rel="shortcut icon" href="{{ url_for('static',filename='favicon.ico') }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static',filename='apple-touch-icon.png') }}">
+  <meta name="twitter:card" content="summary">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}?v=20261209-storefront-v21">
+</head>
+<body>
+<a class="skip-link" href="#main-content">رفتن به محتوای اصلی</a>
+<div class="announcement-bar"><span>پوزکالا؛ فروش و خدمات تخصصی تجهیزات پرداخت</span><a href="/contact">نیاز به راهنمایی دارید؟</a></div>
+<header class="site-header" id="site-header">
   <div class="header-brand-group">
-    <a class="logo" href="/" aria-label="صفحه اصلی پوزکالا"><img src="{{ url_for('static',filename='logo-mark.svg') }}" alt="" width="38" height="38"><span>پوزکالا</span></a>
-    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="باز کردن منو" id="menu-toggle">
-      <span></span><span></span><span></span>
-    </button>
+    <a class="logo" href="/" aria-label="صفحه اصلی پوزکالا"><img src="{{ url_for('static',filename='logo-mark.svg') }}" alt="" width="40" height="40"><span>پوزکالا</span></a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="باز کردن منو" id="menu-toggle"><span></span><span></span><span></span></button>
   </div>
+  <div class="header-contact"><span>پاسخ‌گویی و راهنمای خرید</span><a href="tel:{{ phone|replace(' ','') }}" dir="ltr">{{ phone }}</a></div>
   <nav id="main-nav" aria-label="منوی اصلی" hidden>
-    <a href="/">صفحه اصلی</a><a href="/buy-pos">خرید کارتخوان</a><a href="/mobile-pos">کارتخوان سیار</a><a href="/compare">مقایسه</a><a href="/guide">راهنمای خرید</a><a href="/repairs">تعمیرات کارتخوان</a><a href="/account">پنل مشتری</a><a href="/track">پیگیری با کد</a><a href="/login">ورود</a><a href="/register">ثبت‌نام</a><a href="/cart">سبد خرید ({{cart_count}})</a><a href="/about">درباره ما</a><a href="/contact">تماس با ما</a>
+    <a href="/">صفحه اصلی</a><a href="/buy-pos">خرید کارتخوان</a><a href="/mobile-pos">کارتخوان سیار</a><a href="/compare">مقایسه محصولات</a><a href="/guide">راهنمای خرید</a><a href="/repairs">تعمیرات کارتخوان</a><a href="/about">درباره ما</a><a href="/contact">تماس با ما</a><a href="/account">پنل مشتری</a><a href="/track">پیگیری سفارش</a><a href="/login">ورود</a><a href="/register">ثبت‌نام</a><a href="/cart">سبد خرید ({{cart_count}})</a>
   </nav>
-</header><main>{% with messages=get_flashed_messages() %}{% if messages %}<div class="messages" role="status">{% for m in messages %}<p>{{m}}</p>{% endfor %}</div>{% endif %}{% endwith %}{% block content %}{% endblock %}</main><footer class="site-footer">
+</header>
+<main id="main-content">
+  {% with messages=get_flashed_messages() %}{% if messages %}<div class="messages" role="status" aria-live="polite">{% for m in messages %}<p>{{m}}</p>{% endfor %}</div>{% endif %}{% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="site-footer">
   <div class="footer-inner">
-    <div class="footer-brand"><a class="footer-logo" href="/">پوزکالا</a><p>فروش کارتخوان و خدمات تخصصی تعمیر دستگاه‌های پرداخت.</p></div>
-    <div class="footer-links"><strong>دسترسی سریع</strong><a href="/buy-pos">فروش کارتخوان</a><a href="/mobile-pos">کارتخوان سیار</a><a href="/guide">راهنمای خرید</a><a href="/repairs">خدمات تعمیر</a></div>
-    <div class="footer-links"><strong>پشتیبانی</strong><a href="/track">پیگیری سفارش</a><a href="/about">درباره ما</a><a href="/contact">تماس با ما</a><span>تماس: {{phone}}</span><a href="{{social}}" rel="noopener noreferrer">شبکه اجتماعی</a></div>
+    <div class="footer-brand"><a class="footer-logo" href="/">پوزکالا</a><p>فروشگاه پوزکالا (پوز کالا) برای بررسی و خرید کارتخوان، دستگاه پوز و دریافت خدمات تخصصی تعمیر.</p><a class="footer-phone" href="tel:{{ phone|replace(' ','') }}" dir="ltr">{{ phone }}</a></div>
+    <div class="footer-links"><strong>خرید و انتخاب</strong><a href="/buy-pos">خرید دستگاه پوز</a><a href="/mobile-pos">کارتخوان سیار</a><a href="/compare">مقایسه کارتخوان‌ها</a><a href="/guide">راهنمای خرید کارتخوان</a></div>
+    <div class="footer-links"><strong>خدمات و پشتیبانی</strong><a href="/repairs">تعمیر کارتخوان</a><a href="/track">پیگیری سفارش</a><a href="/about">درباره پوزکالا</a><a href="/contact">تماس با ما</a><a href="{{social}}" rel="noopener noreferrer">شبکه اجتماعی</a></div>
   </div>
-  <div class="footer-bottom">پوزکالا · فروش و خدمات تجهیزات پرداخت</div>
-</footer><script>
+  <div class="footer-bottom"><span>پوزکالا · فروش و خدمات تجهیزات پرداخت</span><span>تمام حقوق برای پوزکالا محفوظ است.</span></div>
+</footer>
+<script>
 (()=>{
  const button=document.getElementById('menu-toggle');
  const menu=document.getElementById('main-nav');
