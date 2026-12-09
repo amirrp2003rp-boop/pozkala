@@ -1,12 +1,17 @@
-import os, re, secrets, time, io
+import os, re, secrets, io, hmac, hashlib
 from datetime import datetime, timedelta
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import text as sql_text
 
 app = Flask(__name__)
+# Render terminates HTTPS at its trusted reverse proxy. Trust only the single
+# proxy hop for client IP and scheme; never read X-Forwarded-For directly.
+if os.environ.get("RENDER"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0, x_port=0, x_prefix=0)
 
 def env_bool(name, default=False):
     value = os.environ.get(name)
@@ -49,6 +54,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=env_bool("RENDER"),
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
     MAX_IMAGE_PIXELS=6_000_000,
+    SEND_FILE_MAX_AGE_DEFAULT=timedelta(days=7),
 )
 app.config["UPLOAD_FOLDER"] = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
@@ -98,6 +104,12 @@ class Repair(db.Model):
     created=db.Column(db.DateTime,default=datetime.utcnow)
     tracking_code=db.Column(db.String(24),unique=True,index=True)
     customer_id=db.Column(db.Integer,db.ForeignKey("customer.id"),nullable=True,index=True)
+class RateLimitAttempt(db.Model):
+    """Persistent, privacy-preserving rate-limit events shared by workers."""
+    id = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"), primary_key=True)
+    key_hash = db.Column(db.String(64), nullable=False, index=True)
+    attempted_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
 class Order(db.Model):
     id=db.Column(db.Integer,primary_key=True)
     customer=db.Column(db.String(120),nullable=False)
@@ -135,10 +147,21 @@ def security_headers(response):
     if request.method == "POST":
         app.logger.info("POST completed path=%s status=%s", request.path, response.status_code)
         response.headers["Cache-Control"] = "no-store"
+    # Never let browsers or shared intermediaries cache account, admin, or
+    # checkout content. Other dynamic pages may vary with the session cart.
+    private_paths = ("/account", "/admin", "/cart", "/checkout", "/track", "/portal", "/login", "/register", "/order")
+    if request.path.startswith(private_paths):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    response.vary.add("Cookie")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.is_secure or env_bool("RENDER"):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
 
 @app.context_processor
@@ -160,18 +183,38 @@ def customer_ok(): return current_customer() is not None
 def make_tracking_code():
     # Longer unpredictable codes reduce collision and guessing risk.
     return secrets.token_hex(8).upper()
-# Basic per-process throttling for the public tracking form. For multi-worker deployments,
-# configure an edge/proxy rate limiter as well.
-_tracking_attempts = {}
-def tracking_rate_limited(ip):
-    now=time.time(); window=300; limit=15
-    bucket=[t for t in _tracking_attempts.get(ip,[]) if now-t<window]
-    if len(bucket)>=limit:
-        _tracking_attempts[ip]=bucket; return True
-    bucket.append(now); _tracking_attempts[ip]=bucket
-    if len(_tracking_attempts)>5000:
-        for k in list(_tracking_attempts)[:1000]: _tracking_attempts.pop(k,None)
-    return False
+# Database-backed throttling is shared across Gunicorn workers and survives restarts.
+# Only an HMAC digest is stored; raw IP addresses are not retained in this table.
+_rate_limit_checks = 0
+def tracking_rate_limited(identity, limit=15, window=300):
+    global _rate_limit_checks
+    now = datetime.utcnow()
+    cutoff = now - timedelta(seconds=window)
+    digest = hmac.new(
+        app.secret_key.encode("utf-8"), str(identity).encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    try:
+        recent = RateLimitAttempt.query.filter(
+            RateLimitAttempt.key_hash == digest, RateLimitAttempt.attempted_at >= cutoff
+        ).count()
+        if recent >= limit:
+            return True
+        db.session.add(RateLimitAttempt(key_hash=digest, attempted_at=now))
+        db.session.commit()
+        _rate_limit_checks += 1
+        # Opportunistic bounded cleanup; keeps the table small without a scheduler.
+        if _rate_limit_checks % 200 == 0:
+            RateLimitAttempt.query.filter(RateLimitAttempt.attempted_at < now - timedelta(days=2)).delete(synchronize_session=False)
+            db.session.commit()
+        return False
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Persistent rate limiter unavailable; request denied safely")
+        return True
+
+def request_client_ip():
+    # ProxyFix handles Render's one trusted proxy hop. Ignore user-supplied XFF here.
+    return request.remote_addr or "unknown"
 
 
 
@@ -388,9 +431,9 @@ def login():
     if customer_ok(): return redirect(url_for("account"))
     if request.method=="POST":
         username=request.form.get("username","").strip().lower(); password=request.form.get("password","")
-        ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+        ip=request_client_ip()
         c=Customer.query.filter_by(username=username).first()
-        if tracking_rate_limited("login:"+ip): flash("تلاش‌های ورود بیش از حد است؛ چند دقیقه دیگر دوباره تلاش کنید.")
+        if tracking_rate_limited("login:"+ip, limit=10, window=300): flash("تلاش‌های ورود بیش از حد است؛ چند دقیقه دیگر دوباره تلاش کنید.")
         elif c and check_password_hash(c.password_hash,password):
             session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
             return redirect(url_for("account"))
@@ -418,7 +461,7 @@ def track():
     c=current_customer()
     repairs=[]; orders=[]
     if request.method=="POST":
-        ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+        ip=request_client_ip()
         ph=request.form.get("phone","").strip(); code=request.form.get("tracking_code","").strip().upper()
         if tracking_rate_limited("track:"+ip): flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر دوباره تلاش کنید.")
         elif valid_phone(ph) and code:
@@ -429,8 +472,8 @@ def track():
 @app.route("/admin",methods=["GET","POST"])
 def admin():
     if request.method=="POST":
-        ip=request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
-        if tracking_rate_limited("admin:"+ip):
+        ip=request_client_ip()
+        if tracking_rate_limited("admin:"+ip, limit=8, window=300):
             flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر تلاش کنید.")
             return render_template("admin_login.html")
         password=request.form.get("password",""); expected=os.environ.get("ADMIN_PASSWORD","")
