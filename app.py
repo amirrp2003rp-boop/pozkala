@@ -684,15 +684,15 @@ def products_feed():
     root = Element("rss", {"version": "2.0", "xmlns:g": "http://base.google.com/ns/1.0"})
     channel = SubElement(root, "channel")
     SubElement(channel, "title").text = "پوزکالا"
-    SubElement(channel, "link").text = "https://pozzkala.ir/"
+    SubElement(channel, "link").text = "https://www.pozzkala.ir/"
     SubElement(channel, "description").text = "محصولات موجود پوزکالا"
     for p in Product.query.filter(Product.stock > 0).order_by(Product.id.asc()).all():
         item = SubElement(channel, "item")
         SubElement(item, "{http://base.google.com/ns/1.0}id").text = str(p.id)
         SubElement(item, "{http://base.google.com/ns/1.0}title").text = p.title
         SubElement(item, "{http://base.google.com/ns/1.0}description").text = (p.description or p.title)[:5000]
-        SubElement(item, "{http://base.google.com/ns/1.0}link").text = f"https://pozzkala.ir/product/{p.id}"
-        SubElement(item, "{http://base.google.com/ns/1.0}image_link").text = f"https://pozzkala.ir/product-image/{p.id}" if p.image else ""
+        SubElement(item, "{http://base.google.com/ns/1.0}link").text = f"https://www.pozzkala.ir/product/{p.id}"
+        SubElement(item, "{http://base.google.com/ns/1.0}image_link").text = f"https://www.pozzkala.ir/product-image/{p.id}" if p.image else ""
         SubElement(item, "{http://base.google.com/ns/1.0}availability").text = "in_stock"
         SubElement(item, "{http://base.google.com/ns/1.0}price").text = f"{p.price * 10} IRR"
         SubElement(item, "{http://base.google.com/ns/1.0}condition").text = "new"
@@ -717,7 +717,7 @@ def robots():
         "Disallow: /register\n"
         "Disallow: /portal\n"
         "\n"
-        "Sitemap: https://pozzkala.ir/sitemap.xml\n"
+        "Sitemap: https://www.pozzkala.ir/sitemap.xml\n"
     )
     app.logger.info("Crawler policy served path=/robots.txt status=200")
     response = Response(policy, status=200, content_type="text/plain; charset=utf-8")
@@ -729,7 +729,7 @@ def robots():
 @app.route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap():
     # Use the canonical host explicitly; never derive sitemap URLs from an incoming Host header.
-    origin = "https://pozzkala.ir"
+    origin = "https://www.pozzkala.ir"
     paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact")
     urls = [origin + path for path in paths]
     urls += [f"{origin}/product/{p.id}" for p in Product.query.all()]
