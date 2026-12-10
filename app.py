@@ -762,15 +762,10 @@ def robots():
     # One unambiguous policy applies to Googlebot and all other compliant bots.
     # Public storefront pages remain crawlable; private and transactional paths
     # are excluded. A robots rule is not an access-control mechanism.
-    policy = (
-        "User-agent: *\n"
-        "Allow: /\n"
-        "Allow: /contact\n"
-        "Allow: /compare\n"
-        "Allow: /about\n"
-        "Allow: /buy-pos\n"
-        "Allow: /mobile-pos\n"
-        "Allow: /guide\n"
+    # Give Googlebot an explicit, unambiguous group. A specific user-agent
+    # group takes precedence over the wildcard group in robots.txt parsing.
+    # Both groups intentionally allow the public sitemap and storefront.
+    private_rules = (
         "Disallow: /admin\n"
         "Disallow: /cart\n"
         "Disallow: /checkout\n"
@@ -781,8 +776,17 @@ def robots():
         "Disallow: /register\n"
         "Disallow: /portal\n"
         "Disallow: /repairs\n"
-        "\n"
-        "Sitemap: https://www.pozzkala.ir/sitemap.xml\n"
+    )
+    policy = (
+        "User-agent: Googlebot\n"
+        "Allow: /\n"
+        "Allow: /sitemap.xml\n"
+        + private_rules + "\n"
+        + "User-agent: *\n"
+        + "Allow: /\n"
+        + "Allow: /sitemap.xml\n"
+        + private_rules
+        + "\nSitemap: https://www.pozzkala.ir/sitemap.xml\n"
     )
     app.logger.info("Crawler policy served path=/robots.txt status=200")
     response = Response(policy, status=200, content_type="text/plain; charset=utf-8")
@@ -801,7 +805,15 @@ def sitemap():
     urls += [f"{origin}/product/{p.id}" for p in Product.query.all()]
     response = app.make_response((render_template("sitemap.xml", urls=urls), 200))
     response.headers["Content-Type"] = "application/xml; charset=utf-8"
-    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    # Keep crawler endpoints out of intermediary caches while this site is
+    # recovering from stale robots policy. Cloudflare cache rules can override
+    # origin headers, so a matching Cache Rule must also be set to Bypass.
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    response.headers["CDN-Cache-Control"] = "no-store"
+    response.headers["Surrogate-Control"] = "no-store"
+    response.vary.discard("Cookie")
     return response
 @app.errorhandler(413)
 def upload_too_large(e):

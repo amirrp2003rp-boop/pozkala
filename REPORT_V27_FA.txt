@@ -1,0 +1,36 @@
+# گزارش نسخه ۲۷ پوزکالا — تثبیت دسترسی خزنده‌ها
+
+## چرا این اصلاح انجام شد؟
+در نسخه ۲۶ کد برنامه، مسیر عمومی `/sitemap.xml` مسدود نبود و `Allow: /` در robots.txt وجود داشت. با این حال Search Console گزارش Blocked by robots.txt می‌داد. بنابراین صرفاً بازنویسی فهرست URLهای Sitemap درمان ریشه‌ای نبود.
+
+## تغییرات نسخه ۲۷
+- تعریف گروه مستقل و صریح `User-agent: Googlebot` با `Allow: /` و `Allow: /sitemap.xml`.
+- حفظ گروه `User-agent: *` با همان اجازه‌های عمومی.
+- حفظ مسدودسازی مسیرهای خصوصی/تراکنشی؛ این مسیرها نباید در Sitemap قرار بگیرند.
+- افزودن هدرهای عدم کش برای پاسخ `/sitemap.xml`، مشابه `/robots.txt`، و حذف `Vary: Cookie` از پاسخ خزنده.
+- حفظ دامنه canonical روی `https://www.pozzkala.ir` و حفظ تولید پویای URL محصولات از دیتابیس.
+- هیچ جدول، محصول، سفارش، مشتری، متغیر محیطی یا فایل تصویر حذف یا بازسازی نشده است.
+
+## اقدام ضروری در Cloudflare
+کد برنامه نمی‌تواند Cache Rule یا WAF را از داخل Render تغییر دهد. برای اینکه CDN پاسخ قدیمی را دوباره تحویل ندهد، یک Cache Rule با حالت **Bypass cache** برای این مسیرها تنظیم شود:
+- `www.pozzkala.ir/robots.txt`
+- `www.pozzkala.ir/sitemap.xml`
+- `pozzkala.ir/robots.txt`
+- `pozzkala.ir/sitemap.xml`
+
+همچنین اگر WAF/Security Event نشان می‌دهد Googlebot برای این مسیرها Challenge یا Block شده، فقط همان قاعده مشخص باید اصلاح شود؛ Bot Fight Mode یا امنیت کل سایت را کورکورانه خاموش نکنید.
+
+## استقرار امن
+1. پیش از Deploy از مخزن GitHub و دیتابیس PostgreSQL نسخه پشتیبان تهیه کنید.
+2. فقط `app.py` این نسخه را با `app.py` فعلی جایگزین کنید؛ پوشه‌ها و فایل‌های دیگر را حذف نکنید.
+3. Commit و Push کنید و در Render منتظر وضعیت Live بمانید.
+4. در Cloudflare Cache Rule بالا را اعمال و چهار URL ذکرشده را Purge کنید.
+5. در مرورگر محتوای `https://www.pozzkala.ir/robots.txt` را ببینید. باید دو گروه Googlebot و *، هر دو با `Allow: /` و `Allow: /sitemap.xml` نمایش داده شوند.
+6. در Search Console ابتدا URL Inspection زنده برای `https://www.pozzkala.ir/robots.txt` و سپس `https://www.pozzkala.ir/sitemap.xml` اجرا کنید. نتیجه مطلوب برای Sitemap: Crawl allowed = Yes و Page fetch = Successful.
+7. پس از موفقیت تست زنده، Sitemap را در گزارش Sitemaps با آدرس `https://www.pozzkala.ir/sitemap.xml` دوباره Submit کنید.
+
+## اعتبارسنجی و محدودیت
+- فایل Python با `py_compile` بررسی می‌شود.
+- XML الگوی Sitemap از نظر ساختار بررسی می‌شود.
+- دسترسی شبکه از این محیط به دامنه واقعی برقرار نشد؛ بنابراین نمی‌توان وضعیت زنده Cloudflare، Render یا Googlebot را از اینجا تأیید کرد.
+- اگر بعد از این Deploy و Bypass هنوز Live Test بگوید Blocked by robots.txt، باید Google Search Console و Cloudflare Security Events برای درخواست Googlebot بررسی شوند؛ تکرار تغییر Sitemap به‌تنهایی فایده ندارد.
