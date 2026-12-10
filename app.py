@@ -775,7 +775,6 @@ def robots():
         "Disallow: /login\n"
         "Disallow: /register\n"
         "Disallow: /portal\n"
-        "Disallow: /repairs\n"
     )
     policy = (
         "User-agent: Googlebot\n"
