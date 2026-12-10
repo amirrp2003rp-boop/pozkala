@@ -194,6 +194,11 @@ def security_headers(response):
 
 @app.context_processor
 def common():
+    # XML crawler endpoints are public machine-readable resources. Do not
+    # initialize CSRF/cart/customer session state while rendering them:
+    # doing so emits Set-Cookie and can make the sitemap appear session-bound.
+    if request.path in ("/robots.txt", "/sitemap.xml", "/feeds/products.xml"):
+        return {}
     if "csrf_token" not in session: session["csrf_token"] = secrets.token_urlsafe(32)
     return {"phone":os.environ.get("PUBLIC_PHONE", "09935993018"),
             "social":os.environ.get("SOCIAL_URL", "https://binom.ir/u/kafinet1/"),
@@ -805,17 +810,20 @@ def sitemap():
     origin = "https://www.pozzkala.ir"
     paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/about", "/contact")
     urls = [origin + path for path in paths]
-    urls += [f"{origin}/product/{p.id}" for p in Product.query.all()]
+    # Stable ordering makes the generated document deterministic between requests.
+    urls += [
+        f"{origin}/product/{p.id}"
+        for p in Product.query.order_by(Product.id.asc()).all()
+    ]
     response = app.make_response((render_template("sitemap.xml", urls=urls), 200))
     response.headers["Content-Type"] = "application/xml; charset=utf-8"
-    # Keep crawler endpoints out of intermediary caches while this site is
-    # recovering from stale robots policy. Cloudflare cache rules can override
-    # origin headers, so a matching Cache Rule must also be set to Bypass.
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    response.headers["CDN-Cache-Control"] = "no-store"
-    response.headers["Surrogate-Control"] = "no-store"
+    # This is a public, identical resource for every visitor and crawler.
+    # Short shared caching reduces repeat work without delaying updates for long.
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    response.headers.pop("Pragma", None)
+    response.headers.pop("Expires", None)
+    response.headers.pop("CDN-Cache-Control", None)
+    response.headers.pop("Surrogate-Control", None)
     response.vary.discard("Cookie")
     return response
 @app.errorhandler(413)

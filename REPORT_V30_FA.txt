@@ -1,0 +1,35 @@
+پوزکالا — نسخه ۳۰
+اصلاح حرفه‌ای خروجی Sitemap و جداسازی نشست کاربر
+
+تغییرات:
+1) اصلاح ریشه‌ای Set-Cookie در sitemap.xml:
+   تابع context_processor عمومی common() برای مسیرهای عمومی ربات‌ها
+   (/robots.txt، /sitemap.xml و /feeds/products.xml) دیگر نشست کاربر،
+   CSRF token، سبد خرید یا اطلاعات مشتری را مقداردهی/خواندن نمی‌کند.
+   این علت مستقیم ایجاد کوکی نشست هنگام رندر sitemap بود.
+2) Sitemap همچنان با دامنه canonical ثابت https://www.pozzkala.ir ساخته می‌شود.
+3) محصولات با ترتیب پایدار شناسه صعودی وارد Sitemap می‌شوند.
+4) پاسخ Sitemap به‌عنوان منبع عمومی یکسان، با Cache-Control کوتاه‌مدت
+   public, max-age=300, s-maxage=300 ارائه می‌شود.
+5) هدر Vary: Cookie برای Sitemap حذف می‌شود.
+6) قالب XML و مسیر فعلی /sitemap.xml حفظ شده‌اند؛ نیازی به تغییر آدرس Sitemap نیست.
+7) سایر منطق‌های سایت، مدل‌ها، دیتابیس، محصولات، سفارش‌ها، حساب‌ها،
+   مدیریت، تصاویر، متغیرهای محیطی و تنظیمات استقرار دست‌نخورده باقی مانده‌اند.
+
+اعتبارسنجی انجام‌شده:
+- app.py از نظر نحو Python با ast.parse بررسی شد.
+- ZIP اصلی بازخوانی و فایل‌ها حفظ شدند؛ فقط app.py و این گزارش تغییر کردند.
+- اجرای تست یکپارچه Flask در این محیط انجام نشد، چون Flask و Flask-SQLAlchemy
+  در محیط بررسی نصب نبودند.
+- پس از Deploy باید هدرهای زنده بررسی شوند. نتیجه مورد انتظار برای
+  GET /sitemap.xml: HTTP 200، Content-Type: application/xml،
+  Cache-Control عمومی کوتاه‌مدت، بدون Set-Cookie و بدون Vary: Cookie.
+
+مراحل انتشار:
+- فقط فایل app.py موجود در ریشه پروژه pozzkala_work را در مخزن GitHub جایگزین کنید.
+- سایر فایل‌ها و دیتابیس را تغییر ندهید.
+- Deploy در Render را انجام دهید.
+- پس از Deploy این دستور را اجرا کنید:
+  curl.exe -sS -D - -o NUL https://www.pozzkala.ir/sitemap.xml
+- خروجی باید فاقد Set-Cookie و Vary: Cookie باشد.
+- سپس در Google Search Console وضعیت Sitemap را بررسی کنید.
