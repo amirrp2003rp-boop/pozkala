@@ -8,13 +8,21 @@
     <label>قیمت (تومان)<input name="price" type="text" inputmode="numeric" class="js-price-input" dir="ltr" autocomplete="off" value="{{ p.price|price_fa }}" required></label>
     <label>موجودی<input name="stock" type="text" inputmode="numeric" value="{{ p.stock }}" required></label>
     <label>شرح<textarea name="description">{{ p.description or "" }}</textarea></label>
-    <p>پیش‌نمایش تصویر محصول:</p>
+    <p>تصویر اصلی محصول:</p>
     {% if p.image %}
-      <img class="edit-product-preview" src="{{ url_for('product_image', pid=p.id) }}" alt="تصویر فعلی محصول">
+      <img class="edit-product-preview" src="{{ url_for('product_image', pid=p.id) }}" alt="تصویر اصلی محصول">
     {% else %}
       <div class="edit-product-preview-placeholder"><div class="pos-placeholder"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div></div>
     {% endif %}
-    <label>تصویر جدید (اختیاری؛ اگر انتخاب نکنی تصویر فعلی حفظ می‌شود)<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
+    <label>جایگزینی تصویر اصلی (اختیاری)<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
+    <h2>گالری تصاویر محصول</h2>
+    <div class="admin-gallery-grid">
+      {% for image in gallery_images %}
+      <div class="admin-gallery-item"><img src="{{ url_for('product_gallery_image', image_id=image.id) }}" alt="تصویر تکمیلی محصول"><form method="post" action="{{ url_for('delete_product_gallery_image', image_id=image.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger" type="submit">حذف تصویر</button></form></div>
+      {% endfor %}
+    </div>
+    <p>افزودن تصاویر بیشتر (حداکثر ۶ تصویر در مجموع؛ تصاویر فعلی حفظ می‌شوند):</p>
+    <label>انتخاب چند تصویر<input name="gallery_images" type="file" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
     <button class="btn" type="submit">ذخیره تغییرات</button>
     <a class="btn secondary" href="{{ url_for('admin') }}">بازگشت</a>
   </form>

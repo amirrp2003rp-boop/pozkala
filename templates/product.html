@@ -1,14 +1,73 @@
 {% extends "base.html" %}
-{% block title %}خرید {{p.title}} | قیمت و مشخصات کارتخوان | پوزکالا{% endblock %}
-{% block description %}مشاهده قیمت، موجودی و مشخصات {{p.title}} در پوزکالا (پوز کالا). بررسی اطلاعات دستگاه کارتخوان و ثبت سفارش آنلاین.{% endblock %}
-{% block og_title %}{{p.title}} | خرید کارتخوان از پوزکالا{% endblock %}
-{% block og_description %}قیمت و مشخصات {{p.title}} را در فروشگاه پوزکالا بررسی کنید.{% endblock %}
-{% block og_type %}product{% endblock %}
+{% block title %}خرید {{p.title}} | قیمت و مشخصات کارتخوان | پوزکالا<script>
+document.addEventListener('click', function(event) {
+  const thumb = event.target.closest('.product-gallery-thumb');
+  if (!thumb) return;
+  const main = document.getElementById('product-main-image');
+  if (!main) return;
+  main.src = thumb.dataset.image;
+  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+});
+</script>
+{% endblock %}
+{% block description %}مشاهده قیمت، موجودی و مشخصات {{p.title}} در پوزکالا (پوز کالا). بررسی اطلاعات دستگاه کارتخوان و ثبت سفارش آنلاین.<script>
+document.addEventListener('click', function(event) {
+  const thumb = event.target.closest('.product-gallery-thumb');
+  if (!thumb) return;
+  const main = document.getElementById('product-main-image');
+  if (!main) return;
+  main.src = thumb.dataset.image;
+  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+});
+</script>
+{% endblock %}
+{% block og_title %}{{p.title}} | خرید کارتخوان از پوزکالا<script>
+document.addEventListener('click', function(event) {
+  const thumb = event.target.closest('.product-gallery-thumb');
+  if (!thumb) return;
+  const main = document.getElementById('product-main-image');
+  if (!main) return;
+  main.src = thumb.dataset.image;
+  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+});
+</script>
+{% endblock %}
+{% block og_description %}قیمت و مشخصات {{p.title}} را در فروشگاه پوزکالا بررسی کنید.<script>
+document.addEventListener('click', function(event) {
+  const thumb = event.target.closest('.product-gallery-thumb');
+  if (!thumb) return;
+  const main = document.getElementById('product-main-image');
+  if (!main) return;
+  main.src = thumb.dataset.image;
+  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+});
+</script>
+{% endblock %}
+{% block og_type %}product<script>
+document.addEventListener('click', function(event) {
+  const thumb = event.target.closest('.product-gallery-thumb');
+  if (!thumb) return;
+  const main = document.getElementById('product-main-image');
+  if (!main) return;
+  main.src = thumb.dataset.image;
+  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+});
+</script>
+{% endblock %}
 {% block content %}
-<script type="application/ld+json">{{ {"@context":"https://schema.org","@type":"Product","name":p.title,"description":p.description or p.title,"image":["https://pozzkala.ir/product-image/" ~ p.id] if p.image else [],"brand":{"@type":"Brand","name":"پوزکالا"},"offers":{"@type":"Offer","price":p.price * 10,"priceCurrency":"IRR","availability":"https://schema.org/"+ ("InStock" if p.stock>0 else "OutOfStock"),"url":"https://pozzkala.ir/product/" ~ p.id}}|tojson }}</script>
+<script type="application/ld+json">{{ {"@context":"https://schema.org","@type":"Product","name":p.title,"description":p.description or p.title,"image":["https://www.pozzkala.ir/product-image/" ~ p.id] if p.image else [],"brand":{"@type":"Brand","name":"پوزکالا"},"offers":{"@type":"Offer","price":p.price * 10,"priceCurrency":"IRR","availability":"https://schema.org/"+ ("InStock" if p.stock>0 else "OutOfStock"),"url":"https://pozzkala.ir/product/" ~ p.id}}|tojson }}</script>
 <nav class="breadcrumbs" aria-label="مسیر صفحه"><a href="/">خانه</a><span>‹</span><a href="/buy-pos">خرید کارتخوان</a><span>‹</span><span>{{p.title}}</span></nav>
 <article class="detail detail-v21">
-  <div class="detail-v21-media"><span class="detail-image-label">تصویر محصول</span>{% if p.image %}<img class="detailimg" src="{{url_for('product_image',pid=p.id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">{% else %}<div class="pos-placeholder detail-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}</div>
+  <div class="detail-v21-media"><span class="detail-image-label">گالری تصاویر محصول</span>
+    {% set gallery = p.gallery_images|default([], true) %}
+    {% if p.image %}<img id="product-main-image" class="detailimg" src="{{url_for('product_image',pid=p.id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
+    {% elif gallery %}<img id="product-main-image" class="detailimg" src="{{url_for('product_gallery_image',image_id=gallery[0].id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
+    {% else %}<div class="pos-placeholder detail-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}
+    {% if p.image or gallery %}<div class="product-gallery-thumbs" aria-label="تصاویر بیشتر">
+      {% if p.image %}<button type="button" class="product-gallery-thumb active" data-image="{{url_for('product_image',pid=p.id)}}" aria-label="نمایش تصویر اصلی"><img src="{{url_for('product_image',pid=p.id)}}" alt="نمای کوچک تصویر اصلی"></button>{% endif %}
+      {% for image in gallery %}<button type="button" class="product-gallery-thumb {% if not p.image and loop.first %}active{% endif %}" data-image="{{url_for('product_gallery_image',image_id=image.id)}}" aria-label="نمایش تصویر {{loop.index + (1 if p.image else 0)}}"><img src="{{url_for('product_gallery_image',image_id=image.id)}}" alt="نمای کوچک {{p.title}} - {{loop.index}}"></button>{% endfor %}
+    </div>{% endif %}
+  </div>
   <div class="detail-v21-info"><span class="eyebrow eyebrow-dark">محصول پوزکالا</span><h1>{{p.title}}</h1><p class="detail-intro">مشخصات و اطلاعات ثبت‌شده این دستگاه کارتخوان را بررسی کنید و در صورت تناسب با نیازتان، آن را به سبد خرید اضافه کنید.</p>
     <div class="detail-price-box"><span>قیمت ثبت‌شده</span><strong>{{p.price|price_fa}} <small>تومان</small></strong><span class="detail-stock">{% if p.stock|int > 0 %}<i class="stock-dot"></i> موجودی: {{p.stock}} عدد{% else %}<i class="stock-dot stock-out"></i> در حال حاضر ناموجود{% endif %}</span></div>
     {% if p.description %}<div class="detail-description"><h2>توضیحات و مشخصات محصول</h2><p>{{p.description}}</p></div>{% endif %}
@@ -17,4 +76,14 @@
   </div>
 </article>
 <section class="product-aftercare"><div><b>هنوز در انتخاب مطمئن نیستید؟</b><p>راهنمای خرید و مقایسه محصولات را ببینید.</p></div><a class="btn secondary" href="/guide">راهنمای خرید کارتخوان</a><a class="text-link" href="/buy-pos">بازگشت به محصولات</a></section>
+<script>
+document.addEventListener('click', function(event) {
+  const thumb = event.target.closest('.product-gallery-thumb');
+  if (!thumb) return;
+  const main = document.getElementById('product-main-image');
+  if (!main) return;
+  main.src = thumb.dataset.image;
+  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+});
+</script>
 {% endblock %}

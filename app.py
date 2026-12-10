@@ -78,12 +78,24 @@ class Product(db.Model):
     stock=db.Column(db.Integer,nullable=False,default=0)
     description=db.Column(db.Text,default="")
     image=db.Column(db.String(255),default="")
+    gallery_images = db.relationship("ProductGalleryImage", backref="product", lazy="select",
+                                     cascade="all, delete-orphan", order_by="ProductGalleryImage.sort_order")
 
 class ProductImage(db.Model):
     __tablename__ = "product_image"
     product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="CASCADE"), primary_key=True)
     data = db.Column(db.LargeBinary, nullable=False)
     mime_type = db.Column(db.String(40), nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class ProductGalleryImage(db.Model):
+    """Additional product photos; legacy ProductImage remains the primary image."""
+    __tablename__ = "product_gallery_image"
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey("product.id", ondelete="CASCADE"), nullable=False, index=True)
+    data = db.Column(db.LargeBinary, nullable=False)
+    mime_type = db.Column(db.String(40), nullable=False)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 class Customer(db.Model):
@@ -300,6 +312,17 @@ def read_product_image(upload):
         app.logger.exception("Unexpected product image processing failure")
         raise ValueError("پردازش تصویر ناموفق بود؛ تصویر دیگری انتخاب کنید.") from exc
 
+def read_gallery_uploads(files, limit):
+    """Validate up to the remaining number of additional product photos."""
+    results = []
+    for upload in files:
+        if not upload or not upload.filename:
+            continue
+        if len(results) >= limit:
+            raise ValueError(f"برای هر محصول حداکثر ۶ تصویر می‌توانید ثبت کنید.")
+        results.append(read_product_image(upload))
+    return results
+
 @app.route("/product-image/<int:pid>")
 def product_image(pid):
     product = Product.query.get_or_404(pid)
@@ -310,6 +333,12 @@ def product_image(pid):
     if product.image and product.image != "database-image":
         return redirect(url_for("static", filename="uploads/" + os.path.basename(product.image)))
     abort(404)
+
+@app.route("/product-gallery-image/<int:image_id>")
+def product_gallery_image(image_id):
+    stored = ProductGalleryImage.query.get_or_404(image_id)
+    return send_file(io.BytesIO(stored.data), mimetype=stored.mime_type,
+                     download_name=f"product-gallery-{image_id}", max_age=3600)
 
 @app.route("/healthz")
 def healthz():
@@ -536,6 +565,7 @@ def admin_product():
                         bool(uploaded and uploaded.filename), request.content_length,
                         bool(uploaded and uploaded.filename))
         image_data, image_mime = read_product_image(uploaded)
+        gallery_uploads = read_gallery_uploads(request.files.getlist("gallery_images"), 5 if image_data else 6)
 
         product = Product(
             title=title[:160], price=price, stock=stock,
@@ -548,6 +578,11 @@ def admin_product():
         if image_data:
             db.session.add(ProductImage(
                 product_id=product.id, data=image_data, mime_type=image_mime
+            ))
+        for order, (gallery_data, gallery_mime) in enumerate(gallery_uploads):
+            db.session.add(ProductGalleryImage(
+                product_id=product.id, data=gallery_data,
+                mime_type=gallery_mime, sort_order=order
             ))
 
         db.session.commit()
@@ -571,7 +606,8 @@ def edit_product(pid):
         abort(403)
     product = Product.query.get_or_404(pid)
     if request.method == "GET":
-        return render_template("edit_product.html", p=product)
+        return render_template("edit_product.html", p=product,
+                               gallery_images=ProductGalleryImage.query.filter_by(product_id=pid).order_by(ProductGalleryImage.sort_order, ProductGalleryImage.id).all())
 
     app.logger.info(
         "Admin product edit POST entered: product_id=%s content_type=%s content_length=%s",
@@ -593,6 +629,11 @@ def edit_product(pid):
 
     try:
         image_data, image_mime = read_product_image(request.files.get("image"))
+        existing_gallery_count = ProductGalleryImage.query.filter_by(product_id=pid).count()
+        gallery_uploads = read_gallery_uploads(
+            request.files.getlist("gallery_images"),
+            max(0, 5 - existing_gallery_count) if (product.image or image_data) else max(0, 6 - existing_gallery_count)
+        )
         product.title = title[:160]
         product.price = price
         product.stock = stock
@@ -606,6 +647,12 @@ def edit_product(pid):
             else:
                 db.session.add(ProductImage(product_id=pid, data=image_data, mime_type=image_mime))
             product.image = "database-image"
+        next_order = existing_gallery_count
+        for offset, (gallery_data, gallery_mime) in enumerate(gallery_uploads):
+            db.session.add(ProductGalleryImage(
+                product_id=pid, data=gallery_data, mime_type=gallery_mime,
+                sort_order=next_order + offset
+            ))
         db.session.commit()
         app.logger.info("Product edit transaction committed id=%s image_updated=%s", pid, bool(image_data))
     except ValueError as exc:
@@ -621,6 +668,17 @@ def edit_product(pid):
 
     flash("تغییرات محصول با موفقیت ذخیره شد.")
     return redirect(url_for("admin"))
+
+@app.route("/admin/product/gallery/delete/<int:image_id>", methods=["POST"])
+def delete_product_gallery_image(image_id):
+    if not admin_ok():
+        abort(403)
+    image = ProductGalleryImage.query.get_or_404(image_id)
+    pid = image.product_id
+    db.session.delete(image)
+    db.session.commit()
+    flash("تصویر گالری حذف شد.")
+    return redirect(url_for("edit_product", pid=pid))
 
 @app.route("/admin/product/delete/<int:pid>",methods=["POST"])
 def delete_product(pid):
