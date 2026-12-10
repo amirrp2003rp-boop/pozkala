@@ -161,7 +161,7 @@ def security_headers(response):
         response.headers["Cache-Control"] = "no-store"
     # Never let browsers or shared intermediaries cache account, admin, or
     # checkout content. Other dynamic pages may vary with the session cart.
-    private_paths = ("/account", "/admin", "/cart", "/checkout", "/track", "/portal", "/login", "/register", "/order")
+    private_paths = ("/account", "/admin", "/cart", "/checkout", "/track", "/portal", "/login", "/register", "/order", "/repairs")
     if request.path.startswith(private_paths):
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -178,7 +178,7 @@ def security_headers(response):
             response.headers.setdefault("Cache-Control", "public, max-age=300, s-maxage=300")
     else:
         response.vary.add("Cookie")
-    if request.path in ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact") or request.path.startswith("/product/"):
+    if request.path in ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/about", "/contact") or request.path.startswith("/product/"):
         response.headers.setdefault("X-Robots-Tag", "index, follow, max-image-preview:large")
     elif request.path.startswith(private_paths):
         response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
@@ -765,6 +765,12 @@ def robots():
     policy = (
         "User-agent: *\n"
         "Allow: /\n"
+        "Allow: /contact\n"
+        "Allow: /compare\n"
+        "Allow: /about\n"
+        "Allow: /buy-pos\n"
+        "Allow: /mobile-pos\n"
+        "Allow: /guide\n"
         "Disallow: /admin\n"
         "Disallow: /cart\n"
         "Disallow: /checkout\n"
@@ -774,21 +780,23 @@ def robots():
         "Disallow: /login\n"
         "Disallow: /register\n"
         "Disallow: /portal\n"
+        "Disallow: /repairs\n"
         "\n"
         "Sitemap: https://www.pozzkala.ir/sitemap.xml\n"
     )
     app.logger.info("Crawler policy served path=/robots.txt status=200")
     response = Response(policy, status=200, content_type="text/plain; charset=utf-8")
-    response.headers["X-Robots-Tag"] = "all"
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
+    response.headers["CDN-Cache-Control"] = "no-store"
+    response.headers["Surrogate-Control"] = "no-store"
     return response
 @app.route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap():
     # Use the canonical host explicitly; never derive sitemap URLs from an incoming Host header.
     origin = "https://www.pozzkala.ir"
-    paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact")
+    paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/about", "/contact")
     urls = [origin + path for path in paths]
     urls += [f"{origin}/product/{p.id}" for p in Product.query.all()]
     response = app.make_response((render_template("sitemap.xml", urls=urls), 200))
