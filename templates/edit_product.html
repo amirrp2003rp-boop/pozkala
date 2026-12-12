@@ -27,4 +27,77 @@
     <a class="btn secondary" href="{{ url_for('admin') }}">بازگشت</a>
   </form>
 </section>
+
+<script>
+/* Reduce product photos in the browser before multipart upload.
+   The server still validates the actual image bytes and enforces request limits. */
+(() => {
+  const form = document.querySelector('form[action="/admin/product"], form[action^="/admin/product/edit/"]');
+  if (!form) return;
+  let submitting = false;
+  const MAX_TOTAL = 10.5 * 1024 * 1024;
+  const MAX_FILE = 10 * 1024 * 1024;
+  const MAX_EDGE = 1600;
+  const compress = async (file) => {
+    if (!file || !file.type.startsWith('image/')) return file;
+    if (file.size > 30 * 1024 * 1024) {
+      throw new Error('حجم فایل انتخابی بیش از ۳۰ مگابایت است؛ لطفاً تصویر کوچک‌تری انتخاب کنید.');
+    }
+    if (!('createImageBitmap' in window)) return file;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d', { alpha: true });
+      if (!ctx) return file;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.80));
+      if (!blob) return file;
+      if (blob.size >= file.size && file.size <= MAX_FILE) return file;
+      const base = file.name.replace(/\.[^.]+$/, '') || 'product-image';
+      return new File([blob], base + '.webp', { type: 'image/webp', lastModified: Date.now() });
+    } finally {
+      if (bitmap) bitmap.close();
+    }
+  };
+  form.addEventListener('submit', async (event) => {
+    if (submitting) return;
+    const inputs = Array.from(form.querySelectorAll('input[type="file"]'));
+    if (!inputs.some(input => input.files && input.files.length)) return;
+    event.preventDefault();
+    const button = form.querySelector('button[type="submit"], button:not([type])');
+    const oldText = button ? button.textContent : '';
+    if (button) { button.disabled = true; button.textContent = 'در حال آماده‌سازی تصاویر…'; }
+    try {
+      let total = 0;
+      for (const input of inputs) {
+        const transfer = new DataTransfer();
+        for (const original of Array.from(input.files || [])) {
+          const optimized = await compress(original);
+          if (optimized.size > MAX_FILE) {
+            throw new Error('حجم هر تصویر پس از آماده‌سازی باید حداکثر ۱۰ مگابایت باشد.');
+          }
+          total += optimized.size;
+          transfer.items.add(optimized);
+        }
+        input.files = transfer.files;
+      }
+      if (total > MAX_TOTAL) {
+        throw new Error('حجم مجموع تصاویر پس از فشرده‌سازی بیش از حد مجاز است. تعداد یا حجم تصاویر را کمتر کنید.');
+      }
+      submitting = true;
+      form.submit();
+    } catch (error) {
+      alert(error && error.message ? error.message : 'آماده‌سازی تصویر ناموفق بود. لطفاً تصویر دیگری انتخاب کنید.');
+      if (button) { button.disabled = false; button.textContent = oldText; }
+    }
+  });
+})();
+</script>
+
 {% endblock %}
