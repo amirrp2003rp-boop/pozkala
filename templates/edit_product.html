@@ -28,7 +28,7 @@
   </form>
 </section>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 /* Reduce product photos in the browser before multipart upload.
    The server still validates the actual image bytes and enforces request limits. */
 (() => {

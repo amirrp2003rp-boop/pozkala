@@ -1,6 +1,6 @@
 import os, re, secrets, io, hmac, hashlib
 from datetime import datetime, timedelta
-from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, Response
+from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, jsonify, Response, g
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -52,7 +52,10 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=env_bool("RENDER"),
+    SESSION_COOKIE_PATH="/",
+    SESSION_COOKIE_DOMAIN=None,
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    SESSION_REFRESH_EACH_REQUEST=False,
     MAX_IMAGE_PIXELS=6_000_000,
     SEND_FILE_MAX_AGE_DEFAULT=timedelta(days=7),
 )
@@ -137,6 +140,7 @@ class Order(db.Model):
 
 @app.before_request
 def request_diagnostics_and_csrf():
+    g.csp_nonce = secrets.token_urlsafe(18)
     # Log the request before touching request.form: multipart parsing can fail
     # before the view function is entered, so this is essential for diagnosis.
     if request.method == "POST":
@@ -161,7 +165,7 @@ def security_headers(response):
         response.headers["Cache-Control"] = "no-store"
     # Never let browsers or shared intermediaries cache account, admin, or
     # checkout content. Other dynamic pages may vary with the session cart.
-    private_paths = ("/account", "/admin", "/cart", "/checkout", "/track", "/portal", "/login", "/register", "/order", "/repairs")
+    private_paths = ("/account", "/admin", "/cart", "/checkout", "/track", "/portal", "/login", "/register", "/order")
     if request.path.startswith(private_paths):
         response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Pragma"] = "no-cache"
@@ -188,6 +192,26 @@ def security_headers(response):
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
     response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+    response.headers.setdefault("Origin-Agent-Cluster", "?1")
+    # Nonce-based CSP: inline scripts are allowed only when the server adds
+    # the per-response nonce to the exact script element. No unsafe-inline.
+    nonce = getattr(g, "csp_nonce", "")
+    if nonce:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            f"script-src 'self' 'nonce-{nonce}'; "
+            "style-src 'self' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: https:; "
+            "connect-src 'self'; "
+            "form-action 'self'; "
+            "base-uri 'self'; "
+            "object-src 'none'; "
+            "frame-src 'none'; "
+            "frame-ancestors 'none'; "
+            "upgrade-insecure-requests"
+        )
     if request.is_secure or env_bool("RENDER"):
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
@@ -200,14 +224,25 @@ def common():
     if request.path in ("/robots.txt", "/sitemap.xml", "/feeds/products.xml"):
         return {}
     if "csrf_token" not in session: session["csrf_token"] = secrets.token_urlsafe(32)
-    return {"phone":os.environ.get("PUBLIC_PHONE", "09935993018"),
+    return {"csp_nonce": getattr(g, "csp_nonce", ""),
+            "phone":os.environ.get("PUBLIC_PHONE", "09935993018"),
             "social":os.environ.get("SOCIAL_URL", "https://binom.ir/u/kafinet1/"),
             "csrf_token":session["csrf_token"], "cart_count":sum(session.get("cart",{}).values()), "current_customer":current_customer}
 
 def valid_phone(value):
     return bool(re.fullmatch(r"[+0-9۰-۹٠-٩() -]{8,20}", value or ""))
 
-def admin_ok(): return session.get("admin") is True
+def admin_ok():
+    if session.get("admin") is not True:
+        return False
+    now = datetime.utcnow().timestamp()
+    last = session.get("admin_last_activity")
+    # Invalidate inactive administrator sessions after 30 minutes.
+    if not isinstance(last, (int, float)) or now - last > 1800:
+        session.clear()
+        return False
+    session["admin_last_activity"] = now
+    return True
 def current_customer():
     cid=session.get("customer_id")
     return db.session.get(Customer, cid) if cid else None
@@ -244,6 +279,11 @@ def tracking_rate_limited(identity, limit=15, window=300):
         db.session.rollback()
         app.logger.exception("Persistent rate limiter unavailable; request denied safely")
         return True
+
+# Used to make failed and unknown-account login checks perform a password hash
+# verification too, reducing username-enumeration timing differences.
+_DUMMY_PASSWORD_HASH = generate_password_hash("not-a-real-user-password-constant")
+
 
 def request_client_ip():
     # ProxyFix handles Render's one trusted proxy hop. Ignore user-supplied XFF here.
@@ -409,6 +449,9 @@ def checkout():
     if not lines:
         flash("سبد خرید شما خالی است."); return redirect(url_for("index"))
     if request.method=="POST":
+        if tracking_rate_limited("checkout-ip:" + request_client_ip(), limit=12, window=3600) or tracking_rate_limited("checkout-customer:" + str(session.get("customer_id")), limit=8, window=3600):
+            flash("تعداد ثبت سفارش در مدت کوتاه بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید.")
+            return render_template("checkout.html", items=lines, total=total, card_transfer_enabled=bool(os.environ.get("CARD_NUMBER")))
         name=request.form.get("name","").strip(); phone_num=request.form.get("phone","").strip()
         method=request.form.get("payment_method",""); note=request.form.get("note","").strip()
         if not name or not valid_phone(phone_num):
@@ -435,6 +478,9 @@ def repairs():
         return redirect(url_for("login"))
     submitted=None
     if request.method=="POST":
+        if tracking_rate_limited("repair-ip:" + request_client_ip(), limit=8, window=3600) or tracking_rate_limited("repair-customer:" + str(session.get("customer_id")), limit=5, window=3600):
+            flash("تعداد درخواست تعمیر در مدت کوتاه بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید.")
+            return render_template("repairs.html", submitted=None)
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip()
         model=request.form.get("model","").strip(); issue=request.form.get("issue","").strip()
         if name and valid_phone(ph) and model and issue:
@@ -451,6 +497,9 @@ def order():
         return redirect(url_for("login"))
     # سازگاری با لینک‌های قدیمی: سفارش دستی بدون محصول
     if request.method=="POST":
+        if tracking_rate_limited("manual-order-ip:" + request_client_ip(), limit=8, window=3600) or tracking_rate_limited("manual-order-customer:" + str(session.get("customer_id")), limit=5, window=3600):
+            flash("تعداد ثبت سفارش در مدت کوتاه بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید.")
+            return render_template("order.html")
         name=request.form.get("name","").strip(); ph=request.form.get("phone","").strip(); details=request.form.get("details","").strip()
         if name and valid_phone(ph) and details:
             obj=Order(customer=name,phone=ph,details=details[:2000],tracking_code=make_tracking_code(),payment_method="coordination",payment_status="در انتظار هماهنگی",customer_id=session.get("customer_id"))
@@ -462,32 +511,49 @@ def order():
 def register():
     if customer_ok(): return redirect(url_for("account"))
     if request.method=="POST":
-        username=request.form.get("username","").strip().lower()
+        username=request.form.get("username"," ").strip().lower()
         password=request.form.get("password","")
         name=request.form.get("name","").strip()
         phone=request.form.get("phone","").strip()
-        if not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}",username): flash("نام کاربری باید ۳ تا ۸۰ کاراکتر و فقط شامل حروف انگلیسی، عدد یا ._- باشد.")
-        elif len(password)<8 or not re.search(r"[A-Za-z]",password) or not re.search(r"[0-9]",password): flash("رمز باید حداقل ۸ کاراکتر و شامل حرف انگلیسی و عدد باشد.")
-        elif not name or not valid_phone(phone): flash("نام و شماره تماس معتبر وارد کنید.")
+        ip=request_client_ip()
+        if tracking_rate_limited("register-ip:" + ip, limit=5, window=3600):
+            flash("تعداد تلاش‌های ثبت‌نام از این اتصال بیش از حد مجاز است؛ بعداً دوباره تلاش کنید.")
+        elif tracking_rate_limited("register-username:" + username, limit=3, window=3600):
+            flash("برای این نام کاربری تلاش‌های زیادی انجام شده است؛ بعداً دوباره تلاش کنید.")
+        elif not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}",username): flash("نام کاربری باید ۳ تا ۸۰ کاراکتر و فقط شامل حروف انگلیسی، عدد یا ._- باشد.")
+        elif len(password)<12 or len(password)>128 or not re.search(r"[A-Za-z]",password) or not re.search(r"[0-9]",password): flash("رمز باید ۱۲ تا ۱۲۸ کاراکتر و شامل حرف انگلیسی و عدد باشد.")
+        elif not name or len(name)>120 or not valid_phone(phone): flash("نام و شماره تماس معتبر وارد کنید.")
         elif Customer.query.filter_by(username=username).first(): flash("این نام کاربری قبلاً ثبت شده است.")
         else:
-            c=Customer(username=username,password_hash=generate_password_hash(password),name=name[:120],phone=phone)
-            db.session.add(c); db.session.commit(); session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
-            flash("حساب شما با موفقیت ایجاد شد."); return redirect(url_for("account"))
+            try:
+                c=Customer(username=username,password_hash=generate_password_hash(password),name=name,phone=phone)
+                db.session.add(c); db.session.commit(); session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
+                flash("حساب شما با موفقیت ایجاد شد."); return redirect(url_for("account"))
+            except Exception:
+                db.session.rollback()
+                app.logger.exception("Customer registration failed")
+                flash("ثبت‌نام انجام نشد؛ لطفاً دوباره تلاش کنید.")
     return render_template("register.html")
 
 @app.route("/login",methods=["GET","POST"])
 def login():
     if customer_ok(): return redirect(url_for("account"))
     if request.method=="POST":
-        username=request.form.get("username","").strip().lower(); password=request.form.get("password","")
+        username=request.form.get("username","").strip().lower()[:80]
+        password=request.form.get("password","")
         ip=request_client_ip()
-        c=Customer.query.filter_by(username=username).first()
-        if tracking_rate_limited("login:"+ip, limit=10, window=300): flash("تلاش‌های ورود بیش از حد است؛ چند دقیقه دیگر دوباره تلاش کنید.")
-        elif c and check_password_hash(c.password_hash,password):
-            session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
-            return redirect(url_for("account"))
-        flash("نام کاربری یا رمز عبور اشتباه است.")
+        ip_limited = tracking_rate_limited("login-ip:"+ip, limit=10, window=300)
+        user_limited = tracking_rate_limited("login-user:"+username, limit=8, window=300) if username else False
+        if ip_limited or user_limited:
+            flash("تلاش‌های ورود بیش از حد است؛ چند دقیقه دیگر دوباره تلاش کنید.")
+        else:
+            c=Customer.query.filter_by(username=username).first() if username else None
+            hash_to_check = c.password_hash if c else _DUMMY_PASSWORD_HASH
+            password_ok = check_password_hash(hash_to_check, password[:128]) if password else False
+            if c and password_ok:
+                session.clear(); session["customer_id"]=c.id; session["csrf_token"]=secrets.token_urlsafe(32)
+                return redirect(url_for("account"))
+            flash("نام کاربری یا رمز عبور اشتباه است.")
     return render_template("login.html")
 
 @app.route("/logout",methods=["POST"])
@@ -526,9 +592,21 @@ def admin():
         if tracking_rate_limited("admin:"+ip, limit=8, window=300):
             flash("تعداد تلاش‌ها زیاد است. چند دقیقه دیگر تلاش کنید.")
             return render_template("admin_login.html")
-        password=request.form.get("password",""); expected=os.environ.get("ADMIN_PASSWORD","")
-        if expected and secrets.compare_digest(password,expected):
-            session.clear(); session["admin"]=True; session["csrf_token"]=secrets.token_urlsafe(32)
+        password=request.form.get("password","")
+        if len(password) > 256:
+            password = ""
+        expected_hash=os.environ.get("ADMIN_PASSWORD_HASH","").strip()
+        expected=os.environ.get("ADMIN_PASSWORD","")
+        valid_admin = False
+        try:
+            if expected_hash:
+                valid_admin = bool(password) and check_password_hash(expected_hash, password[:256])
+            elif expected:
+                valid_admin = bool(password) and secrets.compare_digest(password, expected)
+        except (ValueError, TypeError):
+            app.logger.error("ADMIN_PASSWORD_HASH is invalid; administrator login denied")
+        if valid_admin:
+            session.clear(); session["admin"]=True; session["admin_last_activity"]=datetime.utcnow().timestamp(); session["csrf_token"]=secrets.token_urlsafe(32)
             return redirect(url_for("admin"))
         flash("رمز مدیریت نامعتبر است یا در تنظیمات سرور تعریف نشده است.")
     if not admin_ok(): return render_template("admin_login.html")
@@ -808,7 +886,7 @@ def robots():
 def sitemap():
     # Use the canonical host explicitly; never derive sitemap URLs from an incoming Host header.
     origin = "https://www.pozzkala.ir"
-    paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/about", "/contact")
+    paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact")
     urls = [origin + path for path in paths]
     # Stable ordering makes the generated document deterministic between requests.
     urls += [
@@ -847,6 +925,17 @@ def forbidden(e): return render_template("error.html",code=403),403
 def notfound(e): return render_template("error.html",code=404),404
 @app.errorhandler(500)
 def internal(e): db.session.rollback(); return render_template("error.html",code=500),500
+
+# Configuration warnings are deliberately non-fatal for backwards compatibility.
+# Production owners can migrate ADMIN_PASSWORD to ADMIN_PASSWORD_HASH without
+# changing customer records or the existing administrator account.
+if env_bool("RENDER"):
+    if len(secret or "") < 32:
+        app.logger.warning("SECRET_KEY should contain at least 32 random characters; rotate it carefully during a maintenance window")
+    admin_hash_setting = os.environ.get("ADMIN_PASSWORD_HASH", "").strip()
+    admin_plain_setting = os.environ.get("ADMIN_PASSWORD", "")
+    if not admin_hash_setting and len(admin_plain_setting) < 16:
+        app.logger.warning("ADMIN_PASSWORD is shorter than the recommended 16 characters")
 
 with app.app_context():
     db.create_all()
