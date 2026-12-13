@@ -28,9 +28,11 @@
 <article class="detail detail-v21">
   <div class="detail-v21-media"><span class="detail-image-label">گالری تصاویر محصول</span>
     {% set gallery = p.gallery_images|default([], true) %}
-    {% if p.image %}<img id="product-main-image" class="detailimg" src="{{url_for('product_image',pid=p.id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
-    {% elif gallery %}<img id="product-main-image" class="detailimg" src="{{url_for('product_gallery_image',image_id=gallery[0].id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
-    {% else %}<div class="pos-placeholder detail-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}
+    <div class="detail-main-image-stage">
+      {% if p.image %}<img id="product-main-image" class="detailimg" src="{{url_for('product_image',pid=p.id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
+      {% elif gallery %}<img id="product-main-image" class="detailimg" src="{{url_for('product_gallery_image',image_id=gallery[0].id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
+      {% else %}<div class="pos-placeholder detail-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}
+    </div>
     {% if p.image or gallery %}<div class="product-gallery-thumbs" aria-label="تصاویر بیشتر">
       {% if p.image %}<button type="button" class="product-gallery-thumb active" data-image="{{url_for('product_image',pid=p.id)}}" aria-label="نمایش تصویر اصلی"><img src="{{url_for('product_image',pid=p.id)}}" alt="نمای کوچک تصویر اصلی"></button>{% endif %}
       {% for image in gallery %}<button type="button" class="product-gallery-thumb {% if not p.image and loop.first %}active{% endif %}" data-image="{{url_for('product_gallery_image',image_id=image.id)}}" aria-label="نمایش تصویر {{loop.index + (1 if p.image else 0)}}"><img src="{{url_for('product_gallery_image',image_id=image.id)}}" alt="نمای کوچک {{p.title}} - {{loop.index}}"></button>{% endfor %}

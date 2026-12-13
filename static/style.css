@@ -737,3 +737,76 @@ main{margin-top:30px;margin-bottom:64px}
 .admin-gallery-item{display:grid;gap:8px;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .admin-gallery-item img{width:100%;height:110px;object-fit:contain}
 .admin-gallery-item form button{width:100%;font-size:.82rem}
+
+
+/* Version 34: stable product detail image and gallery layout */
+.detail-v21-media{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  justify-content:flex-start;
+  gap:12px;
+  min-width:0;
+  min-height:0;
+  padding:14px;
+  overflow:hidden;
+}
+.detail-main-image-stage{
+  display:grid;
+  place-items:center;
+  width:100%;
+  height:clamp(270px,34vw,390px);
+  min-width:0;
+  flex:0 0 auto;
+  overflow:hidden;
+  padding:30px 12px 8px;
+  border-radius:14px;
+  background:radial-gradient(circle at 50% 42%,#fff 0%,#f4faf9 72%,#edf6f5 100%);
+}
+.detail-v21 .detail-main-image-stage .detailimg{
+  display:block;
+  width:100%;
+  height:100%;
+  max-width:520px;
+  max-height:100%;
+  min-width:0;
+  margin:0 auto;
+  padding:0;
+  object-fit:contain;
+  object-position:center center;
+}
+.detail-main-image-stage .detail-placeholder{
+  margin:auto;
+  max-width:100%;
+}
+.detail-v21-media .product-gallery-thumbs{
+  display:flex;
+  flex:0 0 auto;
+  justify-content:center;
+  align-items:center;
+  width:100%;
+  max-width:100%;
+  margin:0;
+  padding:2px 0 4px;
+  gap:9px;
+}
+.detail-v21-media .product-gallery-thumb{
+  flex:0 0 72px;
+  width:72px;
+  height:72px;
+}
+.detail-v21-media .product-gallery-thumb img{
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  object-position:center;
+}
+@media(max-width:700px){
+  .detail-v21-media{padding:10px;gap:10px}
+  .detail-main-image-stage{height:clamp(220px,68vw,320px);padding:28px 8px 8px}
+  .detail-v21 .detail-main-image-stage .detailimg{max-width:100%}
+  .detail-v21-media .product-gallery-thumb{flex-basis:64px;width:64px;height:64px}
+}
+@media(prefers-reduced-motion:reduce){
+  .detail-v21-media .product-gallery-thumb{transition:none}
+}
