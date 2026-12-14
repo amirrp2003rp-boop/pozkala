@@ -2,7 +2,7 @@
 {% block content %}
 <h1>ویرایش محصول</h1>
 <section class="formbox">
-  <form method="post" action="{{ url_for('edit_product', pid=p.id) }}" enctype="multipart/form-data">
+  <form id="edit-product-form" method="post" action="{{ url_for('edit_product', pid=p.id) }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>نام محصول<input name="title" value="{{ p.title }}" required></label>
     <label>قیمت (تومان)<input name="price" type="text" inputmode="numeric" class="js-price-input" dir="ltr" autocomplete="off" value="{{ p.price|price_fa }}" required></label>
@@ -16,23 +16,31 @@
     {% endif %}
     <label>جایگزینی تصویر اصلی (اختیاری)<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
     <h2>گالری تصاویر محصول</h2>
-    <div class="admin-gallery-grid">
-      {% for image in gallery_images %}
-      <div class="admin-gallery-item"><img src="{{ url_for('product_gallery_image', image_id=image.id) }}" alt="تصویر تکمیلی محصول"><form method="post" action="{{ url_for('delete_product_gallery_image', image_id=image.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger" type="submit">حذف تصویر</button></form></div>
-      {% endfor %}
-    </div>
     <p>افزودن تصاویر بیشتر (حداکثر ۶ تصویر در مجموع؛ تصاویر فعلی حفظ می‌شوند):</p>
     <label>انتخاب چند تصویر<input name="gallery_images" type="file" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
     <button class="btn" type="submit">ذخیره تغییرات</button>
     <a class="btn secondary" href="{{ url_for('admin') }}">بازگشت</a>
   </form>
+
+  {% if gallery_images %}
+  <div class="admin-gallery-grid">
+    {% for image in gallery_images %}
+    <div class="admin-gallery-item">
+      <img src="{{ url_for('product_gallery_image', image_id=image.id) }}" alt="تصویر تکمیلی محصول">
+      <form method="post" action="{{ url_for('delete_product_gallery_image', image_id=image.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="danger" type="submit">حذف تصویر</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <script nonce="{{ csp_nonce }}">
-/* Reduce product photos in the browser before multipart upload.
-   The server still validates the actual image bytes and enforces request limits. */
+/* Optimize selected product photos before multipart upload. */
 (() => {
-  const form = document.querySelector('form[action="/admin/product"], form[action^="/admin/product/edit/"]');
+  const form = document.getElementById('edit-product-form');
   if (!form) return;
   let submitting = false;
   const MAX_TOTAL = 10.5 * 1024 * 1024;
@@ -70,7 +78,7 @@
     const inputs = Array.from(form.querySelectorAll('input[type="file"]'));
     if (!inputs.some(input => input.files && input.files.length)) return;
     event.preventDefault();
-    const button = form.querySelector('button[type="submit"], button:not([type])');
+    const button = form.querySelector('button[type="submit"]');
     const oldText = button ? button.textContent : '';
     if (button) { button.disabled = true; button.textContent = 'در حال آماده‌سازی تصاویر…'; }
     try {
@@ -79,17 +87,13 @@
         const transfer = new DataTransfer();
         for (const original of Array.from(input.files || [])) {
           const optimized = await compress(original);
-          if (optimized.size > MAX_FILE) {
-            throw new Error('حجم هر تصویر پس از آماده‌سازی باید حداکثر ۱۰ مگابایت باشد.');
-          }
+          if (optimized.size > MAX_FILE) throw new Error('حجم هر تصویر پس از آماده‌سازی باید حداکثر ۱۰ مگابایت باشد.');
           total += optimized.size;
           transfer.items.add(optimized);
         }
         input.files = transfer.files;
       }
-      if (total > MAX_TOTAL) {
-        throw new Error('حجم مجموع تصاویر پس از فشرده‌سازی بیش از حد مجاز است. تعداد یا حجم تصاویر را کمتر کنید.');
-      }
+      if (total > MAX_TOTAL) throw new Error('حجم مجموع تصاویر پس از فشرده‌سازی بیش از حد مجاز است. تعداد یا حجم تصاویر را کمتر کنید.');
       submitting = true;
       form.submit();
     } catch (error) {
@@ -99,5 +103,4 @@
   });
 })();
 </script>
-
 {% endblock %}
