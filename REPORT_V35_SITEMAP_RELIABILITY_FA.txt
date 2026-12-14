@@ -1,0 +1,37 @@
+پوزکالا — نسخه ۳۵ | پایدارسازی Sitemap و اصلاح فهرست URLهای عمومی
+
+مبنای نسخه:
+- بر پایه آرشیو نسخه ۳۴ دریافت‌شده از کاربر ساخته شده است.
+- اصلاحات نمایش تصویر نسخه ۳۴، سئو، امنیت، پنل مدیریت، منطق فروشگاه و ساختار دیتابیس حفظ شده‌اند.
+- هیچ جدول، محصول، سفارش، مشتری، تصویر یا فایل قبلی حذف نشده است.
+
+اصلاحات Sitemap:
+1. تولید XML نقشه سایت با xml.etree.ElementTree به‌جای رندر قالب Jinja؛ خروجی UTF-8 و XML استاندارد با namespace رسمی Sitemap است.
+2. ساخت URLها فقط با دامنه canonical ثابت https://www.pozzkala.ir انجام می‌شود؛ Host ورودی درخواست در URLها دخالت ندارد.
+3. مسیر /repairs از Sitemap حذف شد، چون در کد فعلی برای کاربر واردنشده به صفحه ورود هدایت می‌شود و یک صفحه عمومی قابل ایندکس نیست. خود مسیر و قابلیت آن حذف یا تغییر نکرده است.
+4. شناسه محصولات از دیتابیس با query سبک فقط روی ستون id و به ترتیب صعودی خوانده می‌شود.
+5. اگر دسترسی دیتابیس هنگام تولید Sitemap موقتاً شکست بخورد، خطا در Render Logs ثبت می‌شود و یک Sitemap XML معتبر شامل صفحات عمومی ثابت با HTTP 200 و Cache-Control: no-store برگردانده می‌شود؛ این پاسخ ناقص در CDN/مرورگر cache نمی‌شود. پس از بازگشت دیتابیس، URL محصولات دوباره در خروجی ظاهر می‌شوند.
+6. پاسخ سالم با Cache-Control کوتاه‌مدت public, max-age=300, s-maxage=300 ارائه می‌شود.
+7. هدر Vary: Cookie از پاسخ Sitemap حذف می‌شود و endpoint به نشست، CSRF token یا سبد خرید وابسته نیست.
+8. GET و HEAD برای مسیر Sitemap پشتیبانی می‌شوند.
+9. در لاگ Render تعداد URLها، وضعیت بارگذاری محصولات، روش درخواست و User-Agent محدودشده ثبت می‌شود تا درخواست‌های خزنده قابل تشخیص باشند.
+10. robots.txt، مسیر آن و دامنه Sitemap حفظ شده‌اند؛ هیچ قانون امنیتی Cloudflare یا دسترسی مدیریتی تضعیف نشده است.
+
+اعتبارسنجی انجام‌شده در این محیط:
+- app.py با py_compile بدون خطای نحوی کامپایل شد.
+- ساختار XML نمونه با XML parser استاندارد پایتون بررسی شد.
+- بررسی شد Sitemap از مسیر /repairs که به ورود هدایت می‌شود URL تولید نکند.
+- ZIP خروجی از نظر CRC و خوانایی فایل‌ها بررسی شد.
+- تست یکپارچه با Flask و دیتابیس زنده، درخواست واقعی Googlebot، Render و Cloudflare در این محیط ممکن نبود؛ بنابراین رفع قطعی خطای Search Console تا پس از Deploy و مشاهده لاگ‌ها قابل تأیید نیست.
+
+انتشار امن:
+1. پیش از Deploy از PostgreSQL فعلی بکاپ بگیرید.
+2. محتوای پوشه pozkala_work را در همان مخزن قبلی جایگزین کنید و روی همان سرویس Render Deploy کنید.
+3. DATABASE_URL، SECRET_KEY، ADMIN_PASSWORD و سایر Environment Variables را تغییر ندهید.
+4. دیتابیس جدید نسازید و هیچ جدول یا داده‌ای را حذف نکنید.
+5. پس از Deploy اجرا کنید:
+   curl.exe -sS -D - -o sitemap-check.xml https://www.pozzkala.ir/sitemap.xml
+   curl.exe -sS -I https://www.pozzkala.ir/sitemap.xml
+6. پاسخ GET باید HTTP 200، Content-Type: application/xml; charset=utf-8، Cache-Control عمومی کوتاه‌مدت و بدون Set-Cookie و بدون Vary: Cookie باشد.
+7. فایل sitemap-check.xml باید XML معتبر باشد و URLها با https://www.pozzkala.ir آغاز شوند. سپس Sitemap را در Search Console دوباره Submit کنید.
+8. اگر Search Console باز هم General HTTP error نشان داد، زمان آخرین خواندن را با Render Logs تطبیق دهید و خطاهای «Sitemap product lookup failed» یا درخواست‌های دریافت Sitemap را بررسی کنید.

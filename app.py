@@ -884,26 +884,58 @@ def robots():
     return response
 @app.route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap():
-    # Use the canonical host explicitly; never derive sitemap URLs from an incoming Host header.
+    """Serve a deterministic, public XML sitemap without depending on sessions.
+
+    If the product database is temporarily unavailable, still return a valid
+    sitemap for public static pages and log the degraded response. This keeps
+    transient database failures from turning the crawler endpoint into HTTP 500.
+    """
+    from xml.etree.ElementTree import Element, SubElement, tostring
+
     origin = "https://www.pozzkala.ir"
-    paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/repairs", "/about", "/contact")
-    urls = [origin + path for path in paths]
-    # Stable ordering makes the generated document deterministic between requests.
-    urls += [
-        f"{origin}/product/{p.id}"
-        for p in Product.query.order_by(Product.id.asc()).all()
-    ]
-    response = app.make_response((render_template("sitemap.xml", urls=urls), 200))
-    response.headers["Content-Type"] = "application/xml; charset=utf-8"
-    # This is a public, identical resource for every visitor and crawler.
-    # Short shared caching reduces repeat work without delaying updates for long.
-    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    # /repairs requires a customer login and redirects anonymous visitors; it
+    # must not be advertised as an indexable public landing page.
+    public_paths = ("/", "/buy-pos", "/mobile-pos", "/compare", "/guide", "/about", "/contact")
+    urls = [origin + path for path in public_paths]
+    products_loaded = False
+    try:
+        product_ids = db.session.query(Product.id).order_by(Product.id.asc()).all()
+        urls.extend(f"{origin}/product/{row[0]}" for row in product_ids)
+        products_loaded = True
+    except Exception:
+        app.logger.exception("Sitemap product lookup failed; serving static public URLs only")
+        try:
+            db.session.rollback()
+        except Exception:
+            app.logger.exception("Sitemap database session rollback also failed")
+
+    # Build XML with the standard library instead of relying on a template or
+    # request/session context. ElementTree safely escapes all text and URLs.
+    namespace = "http://www.sitemaps.org/schemas/sitemap/0.9"
+    root = Element("{%s}urlset" % namespace)
+    for loc in urls:
+        node = SubElement(root, "{%s}url" % namespace)
+        SubElement(node, "{%s}loc" % namespace).text = loc
+    payload = tostring(root, encoding="utf-8", xml_declaration=True)
+    response = Response(payload, status=200, content_type="application/xml; charset=utf-8")
+    # Cache normal responses briefly; do not cache a degraded sitemap that
+    # temporarily omits product URLs.
+    if products_loaded:
+        response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    else:
+        response.headers["Cache-Control"] = "no-store, max-age=0"
     response.headers.pop("Pragma", None)
     response.headers.pop("Expires", None)
     response.headers.pop("CDN-Cache-Control", None)
     response.headers.pop("Surrogate-Control", None)
     response.vary.discard("Cookie")
+    app.logger.info(
+        "Sitemap served status=200 urls=%d products_loaded=%s method=%s user_agent=%s",
+        len(urls), products_loaded, request.method,
+        (request.headers.get("User-Agent", "")[:160]).replace("\n", " ").replace("\r", " ")
+    )
     return response
+
 @app.errorhandler(413)
 def upload_too_large(e):
     app.logger.warning(
