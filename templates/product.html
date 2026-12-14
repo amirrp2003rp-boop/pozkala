@@ -29,8 +29,8 @@
   <div class="detail-v21-media"><span class="detail-image-label">گالری تصاویر محصول</span>
     {% set gallery = p.gallery_images|default([], true) %}
     <div class="detail-main-image-stage">
-      {% if p.image %}<img id="product-main-image" class="detailimg" src="{{url_for('product_image',pid=p.id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
-      {% elif gallery %}<img id="product-main-image" class="detailimg" src="{{url_for('product_gallery_image',image_id=gallery[0].id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high">
+      {% if p.image %}<img id="product-main-image" class="detailimg" src="{{url_for('product_image',pid=p.id)}}" {% if gallery %}data-fallback-src="{{url_for('product_gallery_image',image_id=gallery[0].id)}}"{% endif %} alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high" decoding="async">
+      {% elif gallery %}<img id="product-main-image" class="detailimg" src="{{url_for('product_gallery_image',image_id=gallery[0].id)}}" alt="تصویر {{p.title}}" width="640" height="520" fetchpriority="high" decoding="async">
       {% else %}<div class="pos-placeholder detail-placeholder" role="img" aria-label="تصویر نمایشی کارتخوان"><div class="pos-body"><div class="pos-nfc">)))</div><div class="pos-screen"></div><div class="pos-keypad"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="pos-brand">POS</div></div></div>{% endif %}
     </div>
     {% if p.image or gallery %}<div class="product-gallery-thumbs" aria-label="تصاویر بیشتر">
@@ -47,13 +47,26 @@
 </article>
 <section class="product-aftercare"><div><b>هنوز در انتخاب مطمئن نیستید؟</b><p>راهنمای خرید و مقایسه محصولات را ببینید.</p></div><a class="btn secondary" href="/guide">راهنمای خرید کارتخوان</a><a class="text-link" href="/buy-pos">بازگشت به محصولات</a></section>
 <script nonce="{{ csp_nonce }}">
-document.addEventListener('click', function(event) {
-  const thumb = event.target.closest('.product-gallery-thumb');
-  if (!thumb) return;
+(function () {
   const main = document.getElementById('product-main-image');
-  if (!main) return;
-  main.src = thumb.dataset.image;
-  document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
-});
+  if (main) {
+    main.addEventListener('error', function () {
+      const fallback = main.dataset.fallbackSrc;
+      if (fallback && !main.dataset.fallbackTried) {
+        main.dataset.fallbackTried = '1';
+        main.src = fallback;
+        const firstThumb = document.querySelector('.product-gallery-thumb[data-image="' + fallback + '"]');
+        if (firstThumb) document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === firstThumb));
+      }
+    });
+  }
+  document.addEventListener('click', function(event) {
+    const thumb = event.target.closest('.product-gallery-thumb');
+    if (!thumb || !main) return;
+    main.dataset.fallbackTried = '1';
+    main.src = thumb.dataset.image;
+    document.querySelectorAll('.product-gallery-thumb').forEach(item => item.classList.toggle('active', item === thumb));
+  });
+})();
 </script>
 {% endblock %}
